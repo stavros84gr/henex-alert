@@ -94,6 +94,11 @@ def compute_negative_intervals(xlsx_bytes: bytes, delivery_date: dt.date) -> lis
 
 def main():
     now_gr = dt.datetime.now(TZ_GR)
+if now_gr.hour != 14:
+    print(f"Not 14:00 in Greece (now: {now_gr}). Exiting.")
+    return
+
+    now_gr = dt.datetime.now(TZ_GR)
     tomorrow = now_gr.date() + dt.timedelta(days=1)
     yyyymmdd = tomorrow.strftime("%Y%m%d")
 

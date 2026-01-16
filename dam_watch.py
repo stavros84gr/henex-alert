@@ -13,7 +13,7 @@ TZ_CET = ZoneInfo("Europe/Berlin")  # CET/CEST
 PARK_START = dt.time(6, 0)
 PARK_END   = dt.time(20, 0)
 
-# Προσπάθειες: κάθε 10 λεπτά μέχρι 20:00 ώρα Ελλάδας (ρυθμίζεις αν θες)
+# Προσπάθειες: κάθε 10 λεπτά μέχρι 20:00 ώρα Ελλάδας
 RETRY_EVERY_SEC = 10 * 60
 CUTOFF_TIME_GR  = dt.time(20, 0)
 
@@ -25,7 +25,6 @@ SMTP_PORT = 587
 SMTP_USER = os.getenv("SMTP_USER")
 SMTP_PASS = os.getenv("SMTP_PASS")
 MAIL_TO   = os.getenv("MAIL_TO")  # μπορεί να είναι "a@gmail.com,b@gmail.com"
-
 # =====================
 
 def send_mail(subject: str, body: str):
@@ -34,7 +33,7 @@ def send_mail(subject: str, body: str):
 
     msg = EmailMessage()
     msg["From"] = SMTP_USER
-    msg["To"] = MAIL_TO  # δέχεται και "a,b"
+    msg["To"] = MAIL_TO
     msg["Subject"] = subject
     msg.set_content(body)
 
@@ -44,27 +43,23 @@ def send_mail(subject: str, body: str):
         s.send_message(msg)
 
 def try_download_xlsx(yyyymmdd: str) -> bytes | None:
-    # δοκιμή από v09 προς v01 (η HEnEx ανεβάζει διορθωτικές εκδόσεις)
     for ver in range(9, 0, -1):
         url = BASE_URL.format(d=yyyymmdd, ver=ver)
         try:
-            r = requests.get(url, timeout=60)  # μεγαλύτερο timeout για να μη βγάζει εύκολα read timeout
+            r = requests.get(url, timeout=60)
             if r.status_code == 200 and len(r.content) > 2000:
                 return r.content
         except requests.RequestException:
-            # θα ξαναπροσπαθήσουμε αργότερα
             pass
     return None
 
 def compute_negative_intervals(xlsx_bytes: bytes, delivery_date: dt.date) -> list[str]:
     df = pd.read_excel(io.BytesIO(xlsx_bytes))
 
-    # Ελλάδα
     if "BIDDING_ZONE_DESCR" not in df.columns:
         raise RuntimeError("Δεν βρέθηκε στήλη BIDDING_ZONE_DESCR στο Excel")
     df = df[df["BIDDING_ZONE_DESCR"].astype(str).str.upper().str.contains("GR|GREECE", na=False)].copy()
 
-    # Απαραίτητα πεδία
     for c in ["DELIVERY_MTU", "MCP", "DDAY"]:
         if c not in df.columns:
             raise RuntimeError(f"Λείπει στήλη {c} στο Excel")
@@ -75,10 +70,8 @@ def compute_negative_intervals(xlsx_bytes: bytes, delivery_date: dt.date) -> lis
     df = df.dropna(subset=["MCP", "DELIVERY_MTU", "DDAY"])
     df = df[df["DDAY"] == delivery_date].copy()
 
-    # CET/CEST -> Ελλάδα
     df["DT_GR"] = df["DELIVERY_MTU"].apply(lambda x: x.replace(tzinfo=TZ_CET).astimezone(TZ_GR))
 
-    # Μόνο 06:00–20:00 και μόνο αρνητικά
     df = df[
         (df["DT_GR"].dt.time >= PARK_START) &
         (df["DT_GR"].dt.time <= PARK_END) &
@@ -88,22 +81,22 @@ def compute_negative_intervals(xlsx_bytes: bytes, delivery_date: dt.date) -> lis
     if df.empty:
         return []
 
-    # Unique ανά 15λεπτο (κρατάμε min MCP)
     g = df.groupby("DT_GR", as_index=False)["MCP"].min().sort_values("DT_GR")
     return [f"{r.DT_GR.strftime('%H:%M')}  |  MCP = {r.MCP:.2f} €/MWh" for r in g.itertuples()]
 
 def main():
     now_gr = dt.datetime.now(TZ_GR)
-if now_gr.hour != 14:
-    print(f"Not 14:00 in Greece (now: {now_gr}). Exiting.")
 
-    now_gr = dt.datetime.now(TZ_GR)
+    # Προαιρετικό: αν θες να εκτελείται ΜΟΝΟ όταν είναι 14:00 ώρα Ελλάδας.
+    # Αν έχεις ήδη βάλει 2 cron (11:00 & 12:00 UTC) μπορείς να το αφήσεις έτσι.
+    if now_gr.hour != 14:
+        print(f"Not 14:00 in Greece (now: {now_gr}). Exiting.")
+        return
+
     tomorrow = now_gr.date() + dt.timedelta(days=1)
     yyyymmdd = tomorrow.strftime("%Y%m%d")
 
-    # cutoff για να μην τρέχει όλη νύχτα
     cutoff_dt = dt.datetime.combine(now_gr.date(), CUTOFF_TIME_GR, tzinfo=TZ_GR)
-    # Αν τρέξει μετά τις 20:00, cutoff = τώρα+2 ώρες (ασφάλεια)
     if now_gr > cutoff_dt:
         cutoff_dt = now_gr + dt.timedelta(hours=2)
 
@@ -122,13 +115,11 @@ if now_gr.hour != 14:
                 sent_not_yet = True
 
             if dt.datetime.now(TZ_GR) >= cutoff_dt:
-                # σταματάμε χωρίς άλλο spam
                 return
 
             time.sleep(RETRY_EVERY_SEC)
             continue
 
-        # Βρέθηκε Excel -> υπολογισμός
         neg_lines = compute_negative_intervals(xlsx, tomorrow)
         if not neg_lines:
             send_mail(
@@ -145,4 +136,3 @@ if now_gr.hour != 14:
 
 if __name__ == "__main__":
     main()
-

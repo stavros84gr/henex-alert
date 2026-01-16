@@ -96,7 +96,6 @@ def main():
     now_gr = dt.datetime.now(TZ_GR)
 if now_gr.hour != 14:
     print(f"Not 14:00 in Greece (now: {now_gr}). Exiting.")
-    return
 
     now_gr = dt.datetime.now(TZ_GR)
     tomorrow = now_gr.date() + dt.timedelta(days=1)

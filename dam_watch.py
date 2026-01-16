@@ -24,12 +24,12 @@ SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 587
 SMTP_USER = os.getenv("SMTP_USER")
 SMTP_PASS = os.getenv("SMTP_PASS")
-MAIL_TO   = os.getenv("MAIL_TO")  # μπορεί να είναι "a@gmail.com,b@gmail.com"
+MAIL_TO   = os.getenv("MAIL_TO")  # π.χ. "a@gmail.com,b@gmail.com"
 # =====================
 
 def send_mail(subject: str, body: str):
     if not (SMTP_USER and SMTP_PASS and MAIL_TO):
-        raise RuntimeError("Λείπουν SMTP_USER/SMTP_PASS/MAIL_TO env vars")
+        raise RuntimeError("Λείπουν SMTP_USER/SMTP_PASS/MAIL_TO (GitHub Secrets)")
 
     msg = EmailMessage()
     msg["From"] = SMTP_USER
@@ -43,6 +43,7 @@ def send_mail(subject: str, body: str):
         s.send_message(msg)
 
 def try_download_xlsx(yyyymmdd: str) -> bytes | None:
+    # δοκιμή από v09 προς v01 (η HEnEx ανεβάζει διορθωτικές εκδόσεις)
     for ver in range(9, 0, -1):
         url = BASE_URL.format(d=yyyymmdd, ver=ver)
         try:
@@ -56,10 +57,12 @@ def try_download_xlsx(yyyymmdd: str) -> bytes | None:
 def compute_negative_intervals(xlsx_bytes: bytes, delivery_date: dt.date) -> list[str]:
     df = pd.read_excel(io.BytesIO(xlsx_bytes))
 
+    # Ελλάδα
     if "BIDDING_ZONE_DESCR" not in df.columns:
         raise RuntimeError("Δεν βρέθηκε στήλη BIDDING_ZONE_DESCR στο Excel")
     df = df[df["BIDDING_ZONE_DESCR"].astype(str).str.upper().str.contains("GR|GREECE", na=False)].copy()
 
+    # Απαραίτητα πεδία
     for c in ["DELIVERY_MTU", "MCP", "DDAY"]:
         if c not in df.columns:
             raise RuntimeError(f"Λείπει στήλη {c} στο Excel")
@@ -67,11 +70,14 @@ def compute_negative_intervals(xlsx_bytes: bytes, delivery_date: dt.date) -> lis
     df["MCP"] = pd.to_numeric(df["MCP"], errors="coerce")
     df["DELIVERY_MTU"] = pd.to_datetime(df["DELIVERY_MTU"], errors="coerce")
     df["DDAY"] = pd.to_datetime(df["DDAY"], errors="coerce").dt.date
+
     df = df.dropna(subset=["MCP", "DELIVERY_MTU", "DDAY"])
     df = df[df["DDAY"] == delivery_date].copy()
 
+    # CET/CEST -> Ελλάδα
     df["DT_GR"] = df["DELIVERY_MTU"].apply(lambda x: x.replace(tzinfo=TZ_CET).astimezone(TZ_GR))
 
+    # Μόνο 06:00–20:00 και μόνο αρνητικά
     df = df[
         (df["DT_GR"].dt.time >= PARK_START) &
         (df["DT_GR"].dt.time <= PARK_END) &
@@ -81,21 +87,16 @@ def compute_negative_intervals(xlsx_bytes: bytes, delivery_date: dt.date) -> lis
     if df.empty:
         return []
 
+    # Unique ανά 15λεπτο (κρατάμε min MCP)
     g = df.groupby("DT_GR", as_index=False)["MCP"].min().sort_values("DT_GR")
     return [f"{r.DT_GR.strftime('%H:%M')}  |  MCP = {r.MCP:.2f} €/MWh" for r in g.itertuples()]
 
 def main():
     now_gr = dt.datetime.now(TZ_GR)
-
-    # Προαιρετικό: αν θες να εκτελείται ΜΟΝΟ όταν είναι 14:00 ώρα Ελλάδας.
-    # Αν έχεις ήδη βάλει 2 cron (11:00 & 12:00 UTC) μπορείς να το αφήσεις έτσι.
-    if now_gr.hour != 14:
-        print(f"Not 14:00 in Greece (now: {now_gr}). Exiting.")
-        return
-
     tomorrow = now_gr.date() + dt.timedelta(days=1)
     yyyymmdd = tomorrow.strftime("%Y%m%d")
 
+    # cutoff για να μην τρέχει όλη νύχτα
     cutoff_dt = dt.datetime.combine(now_gr.date(), CUTOFF_TIME_GR, tzinfo=TZ_GR)
     if now_gr > cutoff_dt:
         cutoff_dt = now_gr + dt.timedelta(hours=2)
@@ -120,6 +121,7 @@ def main():
             time.sleep(RETRY_EVERY_SEC)
             continue
 
+        # Βρέθηκε Excel -> υπολογισμός
         neg_lines = compute_negative_intervals(xlsx, tomorrow)
         if not neg_lines:
             send_mail(

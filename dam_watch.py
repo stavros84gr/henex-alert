@@ -14,7 +14,7 @@ PARK_START_HOUR = 6
 PARK_END_HOUR   = 20 
 
 RETRY_EVERY_SEC = 10 * 60 
-CUTOFF_TIME_GR  = dt.time(16, 0) # Σταματάει την αναζήτηση στις 16:00 αν δεν βρει αρχείο
+CUTOFF_TIME_GR  = dt.time(18, 0) # Σταματάει τις προσπάθειες στις 18:00
 
 BASE_URL = "https://www.enexgroup.gr/documents/20126/200106/{d}_EL-DAM_Results_EN_v{ver:02d}.xlsx"
 
@@ -63,12 +63,11 @@ def process_results(xlsx_bytes: bytes, delivery_date: dt.date):
     df["DELIVERY_MTU"] = pd.to_datetime(df["DELIVERY_MTU"], errors="coerce")
     df["DDAY"] = pd.to_datetime(df["DDAY"].astype(str), format="%Y%m%d", errors="coerce").dt.date
 
-    # Κρατάμε μόνο την αυριανή μέρα και τις ώρες παραγωγής
     df = df[df["DDAY"] == delivery_date].copy()
     df["HOUR"] = df["DELIVERY_MTU"].dt.hour
     df = df[(df["HOUR"] >= PARK_START_HOUR) & (df["HOUR"] <= PARK_END_HOUR)].copy()
 
-    # Διαχωρισμός Αρνητικών και Μηδενικών
+    # Διαχωρισμός
     negatives = df[df["MCP"] < 0].sort_values("DELIVERY_MTU")
     zeros = df[df["MCP"] == 0].sort_values("DELIVERY_MTU")
 
@@ -99,7 +98,7 @@ def main():
         body = f"Αποτελέσματα για την ημέρα: {tomorrow}\nΔιάστημα ελέγχου: 06:00 - 21:00\n\n"
 
         if neg_df.empty and zero_df.empty:
-            body += "Δεν βρέθηκαν ούτε αρνητικές ούτε μηδενικές τιμές."
+            body += "ΕΝΗΜΕΡΩΣΗ: Δεν βρέθηκαν ούτε αρνητικές ούτε μηδενικές τιμές."
         else:
             if not neg_df.empty:
                 body += "--- ΑΡΝΗΤΙΚΕΣ ΤΙΜΕΣ ---\n"

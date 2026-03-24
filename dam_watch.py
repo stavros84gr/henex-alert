@@ -8,13 +8,11 @@ from zoneinfo import ZoneInfo
 
 # ===== ΡΥΘΜΙΣΕΙΣ =====
 TZ_GR  = ZoneInfo("Europe/Athens")
-
-# Ώρες λειτουργίας πάρκου (06:00 έως 20:59)
 PARK_START_HOUR = 6
 PARK_END_HOUR   = 20 
 
 RETRY_EVERY_SEC = 10 * 60 
-CUTOFF_TIME_GR  = dt.time(18, 0) # Σταματάει τις προσπάθειες στις 18:00
+CUTOFF_TIME_GR  = dt.time(18, 0)
 
 BASE_URL = "https://www.enexgroup.gr/documents/20126/200106/{d}_EL-DAM_Results_EN_v{ver:02d}.xlsx"
 
@@ -26,14 +24,12 @@ MAIL_TO   = os.getenv("MAIL_TO")
 
 def send_mail(subject: str, body: str):
     if not (SMTP_USER and SMTP_PASS and MAIL_TO):
-        raise RuntimeError("Λείπουν τα Secrets (SMTP_USER/SMTP_PASS/MAIL_TO)")
-
+        raise RuntimeError("Λείπουν τα Secrets")
     msg = EmailMessage()
     msg["From"] = SMTP_USER
     msg["To"] = MAIL_TO
     msg["Subject"] = subject
     msg.set_content(body)
-
     with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as s:
         s.starttls()
         s.login(SMTP_USER, SMTP_PASS)
@@ -52,8 +48,8 @@ def try_download_xlsx(yyyymmdd: str) -> bytes | None:
 
 def process_results(xlsx_bytes: bytes, delivery_date: dt.date):
     df = pd.read_excel(io.BytesIO(xlsx_bytes))
-
-    # Φιλτράρισμα για Ελλάδα
+    
+    # Φιλτράρισμα Ελλάδας
     if "BIDDING_ZONE" in df.columns:
         df = df[df["BIDDING_ZONE"].astype(str).str.upper() == "GR"].copy()
     elif "BIDDING_ZONE_DESCR" in df.columns:
@@ -64,10 +60,13 @@ def process_results(xlsx_bytes: bytes, delivery_date: dt.date):
     df["DDAY"] = pd.to_datetime(df["DDAY"].astype(str), format="%Y%m%d", errors="coerce").dt.date
 
     df = df[df["DDAY"] == delivery_date].copy()
+    
+    # ΔΙΟΡΘΩΣΗ: Κρατάμε μόνο μία εγγραφή ανά 15λεπτο για να μην έχουμε διπλά
+    df = df.groupby("DELIVERY_MTU", as_index=False)["MCP"].min()
+    
     df["HOUR"] = df["DELIVERY_MTU"].dt.hour
     df = df[(df["HOUR"] >= PARK_START_HOUR) & (df["HOUR"] <= PARK_END_HOUR)].copy()
 
-    # Διαχωρισμός
     negatives = df[df["MCP"] < 0].sort_values("DELIVERY_MTU")
     zeros = df[df["MCP"] == 0].sort_values("DELIVERY_MTU")
 
@@ -77,16 +76,11 @@ def main():
     now_gr = dt.datetime.now(TZ_GR)
     tomorrow = now_gr.date() + dt.timedelta(days=1)
     yyyymmdd = tomorrow.strftime("%Y%m%d")
-
     cutoff_dt = dt.datetime.combine(now_gr.date(), CUTOFF_TIME_GR, tzinfo=TZ_GR)
-    sent_not_yet = False
 
     while True:
         xlsx = try_download_xlsx(yyyymmdd)
         if xlsx is None:
-            if not sent_not_yet:
-                send_mail(f"EnEx Group DAM {tomorrow} – Εκκρεμεί το αρχείο", "Το αρχείο δεν ανέβηκε ακόμα. Θα γίνει επανέλεγχος.")
-                sent_not_yet = True
             if dt.datetime.now(TZ_GR) >= cutoff_dt:
                 return
             time.sleep(RETRY_EVERY_SEC)
@@ -98,7 +92,7 @@ def main():
         body = f"Αποτελέσματα για την ημέρα: {tomorrow}\nΔιάστημα ελέγχου: 06:00 - 21:00\n\n"
 
         if neg_df.empty and zero_df.empty:
-            body += "ΕΝΗΜΕΡΩΣΗ: Δεν βρέθηκαν ούτε αρνητικές ούτε μηδενικές τιμές."
+            body += "ΕΝΗΜΕΡΩΣΗ: Καμία αρνητική και καμία μηδενική τιμή."
         else:
             if not neg_df.empty:
                 body += "--- ΑΡΝΗΤΙΚΕΣ ΤΙΜΕΣ ---\n"
@@ -110,6 +104,13 @@ def main():
                 body += "--- ΜΗΔΕΝΙΚΕΣ ΤΙΜΕΣ ---\n"
                 for r in zero_df.itertuples():
                     body += f"{r.DELIVERY_MTU.strftime('%H:%M')} | Τιμή: 0.00 €/MWh\n"
+                body += "\n"
+            
+            # Υπολογισμός Συνόλου σε ώρες
+            neg_hours = len(neg_df) / 4.0
+            zero_hours = len(zero_df) / 4.0
+            body += f"----------------------\n"
+            body += f"ΣΥΝΟΛΟ: {neg_hours:.2f} ώρες αρνητικές και {zero_hours:.2f} ώρες μηδενικές."
 
         send_mail(subject, body)
         return

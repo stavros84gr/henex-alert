@@ -2,22 +2,15 @@ name: EnEx Group DAM Watch
 
 on:
   schedule:
-    # 15:00 Ελλάδας = 12:00 UTC το καλοκαίρι (Μάρτιος-Οκτώβριος)
+    # Θα τρέχει στις 15:00 (Χειμερινή ώρα Ελλάδας = 13:00 UTC)
+    # Θα τρέχει στις 15:00 (Θερινή ώρα Ελλάδας = 12:00 UTC)
     - cron: "0 12 * * *"
-    # 15:00 Ελλάδας = 13:00 UTC τον χειμώνα (Οκτώβριος-Μάρτιος)
     - cron: "0 13 * * *"
   workflow_dispatch:
 
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
-
-    env:
-      SMTP_USER: ${{ secrets.SMTP_USER }}
-      SMTP_PASS: ${{ secrets.SMTP_PASS }}
-      MAIL_TO: ${{ secrets.MAIL_TO }}
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,9 +21,11 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install requests pandas openpyxl
+        run: pip install requests pandas openpyxl
 
       - name: Run script
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
         run: python dam_watch.py

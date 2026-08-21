@@ -7,7 +7,9 @@ from email.message import EmailMessage
 from zoneinfo import ZoneInfo
 
 # ===== ΡΥΘΜΙΣΕΙΣ =====
-TZ_GR  = ZoneInfo("Europe/Athens")
+TZ_GR = ZoneInfo("Europe/Athens")
+
+# Ώρες λειτουργίας πάρκου σε ώρα Ελλάδας (06:00 έως 20:59)
 PARK_START_HOUR = 6
 PARK_END_HOUR   = 20 
 
@@ -24,7 +26,7 @@ MAIL_TO   = os.getenv("MAIL_TO")
 
 def send_mail(subject: str, body: str):
     if not (SMTP_USER and SMTP_PASS and MAIL_TO):
-        raise RuntimeError("Λείπουν τα Secrets")
+        raise RuntimeError("Λείπουν τα Secrets (SMTP_USER/SMTP_PASS/MAIL_TO)")
     msg = EmailMessage()
     msg["From"] = SMTP_USER
     msg["To"] = MAIL_TO
@@ -61,14 +63,18 @@ def process_results(xlsx_bytes: bytes, delivery_date: dt.date):
 
     df = df[df["DDAY"] == delivery_date].copy()
     
-    # ΔΙΟΡΘΩΣΗ: Κρατάμε μόνο μία εγγραφή ανά 15λεπτο για να μην έχουμε διπλά
+    # Ομαδοποίηση ανά 15λεπτο για αποφυγή διπλότυπων
     df = df.groupby("DELIVERY_MTU", as_index=False)["MCP"].min()
     
-    df["HOUR"] = df["DELIVERY_MTU"].dt.hour
-    df = df[(df["HOUR"] >= PARK_START_HOUR) & (df["HOUR"] <= PARK_END_HOUR)].copy()
+    # Μετατροπή CET/CEST -> Ώρα Ελλάδας (+1 ώρα)
+    df["ATHENS_TIME"] = df["DELIVERY_MTU"] + dt.timedelta(hours=1)
+    
+    # Φιλτράρισμα ωρών ημέρας με βάση την ώρα Ελλάδας
+    df["HOUR_GR"] = df["ATHENS_TIME"].dt.hour
+    df = df[(df["HOUR_GR"] >= PARK_START_HOUR) & (df["HOUR_GR"] <= PARK_END_HOUR)].copy()
 
-    negatives = df[df["MCP"] < 0].sort_values("DELIVERY_MTU")
-    zeros = df[df["MCP"] == 0].sort_values("DELIVERY_MTU")
+    negatives = df[df["MCP"] < 0].sort_values("ATHENS_TIME")
+    zeros = df[df["MCP"] == 0].sort_values("ATHENS_TIME")
 
     return negatives, zeros
 
@@ -89,7 +95,7 @@ def main():
         neg_df, zero_df = process_results(xlsx, tomorrow)
         
         subject = f"EnEx Group DAM {tomorrow} – Ενημέρωση Τιμών"
-        body = f"Αποτελέσματα για την ημέρα: {tomorrow}\nΔιάστημα ελέγχου: 06:00 - 21:00\n\n"
+        body = f"Αποτελέσματα για την ημέρα: {tomorrow}\nΔιάστημα ελέγχου (Ώρα Ελλάδας): 06:00 - 21:00\n\n"
 
         if neg_df.empty and zero_df.empty:
             body += "ΕΝΗΜΕΡΩΣΗ: Καμία αρνητική και καμία μηδενική τιμή."
@@ -97,16 +103,15 @@ def main():
             if not neg_df.empty:
                 body += "--- ΑΡΝΗΤΙΚΕΣ ΤΙΜΕΣ ---\n"
                 for r in neg_df.itertuples():
-                    body += f"{r.DELIVERY_MTU.strftime('%H:%M')} | Τιμή: {r.MCP:.2f} €/MWh\n"
+                    body += f"{r.ATHENS_TIME.strftime('%H:%M')} | Τιμή: {r.MCP:.2f} €/MWh\n"
                 body += "\n"
             
             if not zero_df.empty:
                 body += "--- ΜΗΔΕΝΙΚΕΣ ΤΙΜΕΣ ---\n"
                 for r in zero_df.itertuples():
-                    body += f"{r.DELIVERY_MTU.strftime('%H:%M')} | Τιμή: 0.00 €/MWh\n"
+                    body += f"{r.ATHENS_TIME.strftime('%H:%M')} | Τιμή: 0.00 €/MWh\n"
                 body += "\n"
             
-            # Υπολογισμός Συνόλου σε ώρες
             neg_hours = len(neg_df) / 4.0
             zero_hours = len(zero_df) / 4.0
             body += f"----------------------\n"

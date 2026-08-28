@@ -73,10 +73,23 @@ def process_results(xlsx_bytes: bytes, delivery_date: dt.date):
     df["HOUR_GR"] = df["ATHENS_TIME"].dt.hour
     df = df[(df["HOUR_GR"] >= PARK_START_HOUR) & (df["HOUR_GR"] <= PARK_END_HOUR)].copy()
 
+    # Στατιστικά ημέρας (06:00 - 21:00)
+    min_row = df.loc[df["MCP"].idxmin()] if not df.empty else None
+    max_row = df.loc[df["MCP"].idxmax()] if not df.empty else None
+    avg_price = df["MCP"].mean() if not df.empty else 0.0
+
     negatives = df[df["MCP"] < 0].sort_values("ATHENS_TIME")
     zeros = df[df["MCP"] == 0].sort_values("ATHENS_TIME")
 
-    return negatives, zeros
+    stats = {
+        "min_price": min_row["MCP"] if min_row is not None else 0,
+        "min_time": min_row["ATHENS_TIME"].strftime("%H:%M") if min_row is not None else "--:--",
+        "max_price": max_row["MCP"] if max_row is not None else 0,
+        "max_time": max_row["ATHENS_TIME"].strftime("%H:%M") if max_row is not None else "--:--",
+        "avg_price": avg_price
+    }
+
+    return negatives, zeros, stats
 
 def main():
     now_gr = dt.datetime.now(TZ_GR)
@@ -92,13 +105,13 @@ def main():
             time.sleep(RETRY_EVERY_SEC)
             continue
 
-        neg_df, zero_df = process_results(xlsx, tomorrow)
+        neg_df, zero_df, stats = process_results(xlsx, tomorrow)
         
         subject = f"EnEx Group DAM {tomorrow} – Ενημέρωση Τιμών"
         body = f"Αποτελέσματα για την ημέρα: {tomorrow}\nΔιάστημα ελέγχου (Ώρα Ελλάδας): 06:00 - 21:00\n\n"
 
         if neg_df.empty and zero_df.empty:
-            body += "ΕΝΗΜΕΡΩΣΗ: Καμία αρνητική και καμία μηδενική τιμή."
+            body += "ΕΝΗΜΕΡΩΣΗ: Καμία αρνητική και καμία μηδενική τιμή.\n\n"
         else:
             if not neg_df.empty:
                 body += "--- ΑΡΝΗΤΙΚΕΣ ΤΙΜΕΣ ---\n"
@@ -115,7 +128,13 @@ def main():
             neg_hours = len(neg_df) / 4.0
             zero_hours = len(zero_df) / 4.0
             body += f"----------------------\n"
-            body += f"ΣΥΝΟΛΟ: {neg_hours:.2f} ώρες αρνητικές και {zero_hours:.2f} ώρες μηδενικές."
+            body += f"ΣΥΝΟΛΟ: {neg_hours:.2f} ώρες αρνητικές και {zero_hours:.2f} ώρες μηδενικές.\n\n"
+
+        # Προσθήκη στατιστικών τιμών ημέρας
+        body += "--- ΣΤΑΤΙΣΤΙΚΑ ΗΜΕΡΑΣ (06:00 - 21:00) ---\n"
+        body += f"• Χαμηλότερη τιμή: {stats['min_price']:.2f} €/MWh (στις {stats['min_time']})\n"
+        body += f"• Υψηλότερη τιμή:  {stats['max_price']:.2f} €/MWh (στις {stats['max_time']})\n"
+        body += f"• Μέση τιμή ημέρας: {stats['avg_price']:.2f} €/MWh\n"
 
         send_mail(subject, body)
         return

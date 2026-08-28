@@ -2,15 +2,15 @@ name: EnEx Group DAM Watch
 
 on:
   schedule:
-    # Θα τρέχει στις 15:00 (Χειμερινή ώρα Ελλάδας = 13:00 UTC)
-    # Θα τρέχει στις 15:00 (Θερινή ώρα Ελλάδας = 12:00 UTC)
+    # 15:00 ώρα Ελλάδας (Καλοκαίρι = 12:00 UTC, Χειμώνας = 13:00 UTC)
     - cron: "0 12 * * *"
-    - cron: "0 13 * * *"
   workflow_dispatch:
 
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 180
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4

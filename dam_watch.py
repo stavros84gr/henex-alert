@@ -63,7 +63,7 @@ def process_results(xlsx_bytes: bytes, delivery_date: dt.date):
 
     df = df[df["DDAY"] == delivery_date].copy()
     
-    # Ομαδοποίηση ανά 15λεπτο για αποφυγή διπλότυπων
+    # Ομαδοποίηση ανά 15λεπτο
     df = df.groupby("DELIVERY_MTU", as_index=False)["MCP"].min()
     
     # Μετατροπή CET/CEST -> Ώρα Ελλάδας (+1 ώρα)
@@ -82,11 +82,11 @@ def process_results(xlsx_bytes: bytes, delivery_date: dt.date):
     zeros = df[df["MCP"] == 0].sort_values("ATHENS_TIME")
 
     stats = {
-        "min_price": min_row["MCP"] if min_row is not None else 0,
+        "min_price_kwh": (min_row["MCP"] / 1000.0) if min_row is not None else 0,
         "min_time": min_row["ATHENS_TIME"].strftime("%H:%M") if min_row is not None else "--:--",
-        "max_price": max_row["MCP"] if max_row is not None else 0,
+        "max_price_kwh": (max_row["MCP"] / 1000.0) if max_row is not None else 0,
         "max_time": max_row["ATHENS_TIME"].strftime("%H:%M") if max_row is not None else "--:--",
-        "avg_price": avg_price
+        "avg_price_kwh": avg_price / 1000.0
     }
 
     return negatives, zeros, stats
@@ -107,34 +107,37 @@ def main():
 
         neg_df, zero_df, stats = process_results(xlsx, tomorrow)
         
-        subject = f"EnEx Group DAM {tomorrow} – Ενημέρωση Τιμών"
-        body = f"Αποτελέσματα για την ημέρα: {tomorrow}\nΔιάστημα ελέγχου (Ώρα Ελλάδας): 06:00 - 21:00\n\n"
+        neg_hours = len(neg_df) / 4.0
+        zero_hours = len(zero_df) / 4.0
 
+        # Σύνοψη στην 1η γραμμή για preview στις ειδοποιήσεις
         if neg_df.empty and zero_df.empty:
-            body += "ΕΝΗΜΕΡΩΣΗ: Καμία αρνητική και καμία μηδενική τιμή.\n\n"
+            header_summary = "ΣΥΝΟΨΗ: Καμία αρνητική και καμία μηδενική τιμή."
         else:
-            if not neg_df.empty:
-                body += "--- ΑΡΝΗΤΙΚΕΣ ΤΙΜΕΣ ---\n"
-                for r in neg_df.itertuples():
-                    body += f"{r.ATHENS_TIME.strftime('%H:%M')} | Τιμή: {r.MCP:.2f} €/MWh\n"
-                body += "\n"
-            
-            if not zero_df.empty:
-                body += "--- ΜΗΔΕΝΙΚΕΣ ΤΙΜΕΣ ---\n"
-                for r in zero_df.itertuples():
-                    body += f"{r.ATHENS_TIME.strftime('%H:%M')} | Τιμή: 0.00 €/MWh\n"
-                body += "\n"
-            
-            neg_hours = len(neg_df) / 4.0
-            zero_hours = len(zero_df) / 4.0
-            body += f"----------------------\n"
-            body += f"ΣΥΝΟΛΟ: {neg_hours:.2f} ώρες αρνητικές και {zero_hours:.2f} ώρες μηδενικές.\n\n"
+            header_summary = f"ΣΥΝΟΨΗ: {neg_hours:.2f} ώρες αρνητικές και {zero_hours:.2f} ώρες μηδενικές."
 
-        # Προσθήκη στατιστικών τιμών ημέρας
-        body += "--- ΣΤΑΤΙΣΤΙΚΑ ΗΜΕΡΑΣ (06:00 - 21:00) ---\n"
-        body += f"• Χαμηλότερη τιμή: {stats['min_price']:.2f} €/MWh (στις {stats['min_time']})\n"
-        body += f"• Υψηλότερη τιμή:  {stats['max_price']:.2f} €/MWh (στις {stats['max_time']})\n"
-        body += f"• Μέση τιμή ημέρας: {stats['avg_price']:.2f} €/MWh\n"
+        subject = f"EnEx Group DAM {tomorrow} – {header_summary}"
+        
+        body = f"{header_summary}\n"
+        body += f"Ημερομηνία: {tomorrow} | Διάστημα: 06:00 - 21:00 (Ώρα Ελλάδας)\n\n"
+
+        if not neg_df.empty:
+            body += "--- ΑΡΝΗΤΙΚΕΣ ΤΙΜΕΣ ---\n"
+            for r in neg_df.itertuples():
+                body += f"{r.ATHENS_TIME.strftime('%H:%M')} | Τιμή: {r.MCP / 1000.0:.4f} €/kWh\n"
+            body += "\n"
+        
+        if not zero_df.empty:
+            body += "--- ΜΗΔΕΝΙΚΕΣ ΤΙΜΕΣ ---\n"
+            for r in zero_df.itertuples():
+                body += f"{r.ATHENS_TIME.strftime('%H:%M')} | Τιμή: 0.0000 €/kWh\n"
+            body += "\n"
+
+        # Στατιστικά ημέρας σε €/kWh
+        body += "--- ΣΤΑΤΙΣΤΙΚΑ ΗΜΕΡΑΣ ---\n"
+        body += f"• Χαμηλότερη τιμή: {stats['min_price_kwh']:.4f} €/kWh (στις {stats['min_time']})\n"
+        body += f"• Υψηλότερη τιμή:  {stats['max_price_kwh']:.4f} €/kWh (στις {stats['max_time']})\n"
+        body += f"• Μέση τιμή ημέρας: {stats['avg_price_kwh']:.4f} €/kWh\n"
 
         send_mail(subject, body)
         return

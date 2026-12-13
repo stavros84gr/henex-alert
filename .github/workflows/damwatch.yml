@@ -18,9 +18,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: |
-          pip install requests pandas openpyxl playwright
-          playwright install chromium
+        run: pip install requests pandas openpyxl
 
       - name: Run script
         env:

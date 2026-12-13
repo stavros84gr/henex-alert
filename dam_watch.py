@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-import os, io, time, datetime as dt
+import os, io, re, time, datetime as dt
+import xml.etree.ElementTree as ET
+from urllib.parse import urljoin
 import requests
 import pandas as pd
 import smtplib
@@ -16,7 +18,12 @@ PARK_END_HOUR   = 20
 RETRY_EVERY_SEC = 10 * 60 
 CUTOFF_TIME_GR  = dt.time(23, 59)
 
-BASE_URL = "https://www.enexgroup.gr/documents/20126/200106/{d}_EL-DAM_Results_EN_v{ver:02d}.xlsx"
+RSS_URL  = "https://www.enexgroup.gr/el/web/guest/markets-publications-el-day-ahead-market/-/asset_publisher/6eBaUXF5VIb7/rss"
+PAGE_URL = "https://www.enexgroup.gr/web/guest/markets-publications-el-day-ahead-market"
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+}
 
 SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 587
@@ -38,14 +45,51 @@ def send_mail(subject: str, body: str):
         s.send_message(msg)
 
 def try_download_xlsx(yyyymmdd: str) -> bytes | None:
-    for ver in range(9, 0, -1):
-        url = BASE_URL.format(d=yyyymmdd, ver=ver)
-        try:
-            r = requests.get(url, timeout=60)
-            if r.status_code == 200 and len(r.content) > 2000:
-                return r.content
-        except:
-            pass
+    file_regex = re.compile(rf"{yyyymmdd}_EL-DAM_Results_EN_v(\d+)", re.IGNORECASE)
+
+    # 1. Έλεγχος μέσω RSS Feed (κύρια και ταχύτερη πηγή)
+    try:
+        r = requests.get(RSS_URL, headers=HEADERS, timeout=60)
+        if r.status_code == 200 and r.content:
+            root = ET.fromstring(r.content)
+            candidates = []
+            for item in root.findall(".//item"):
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                m = file_regex.search(title) or file_regex.search(link)
+                if m and link:
+                    candidates.append((int(m.group(1)), link))
+            
+            if candidates:
+                # Προτίμηση στη νεότερη έκδοση (π.χ. v02 έναντι v01)
+                candidates.sort(key=lambda x: x[0], reverse=True)
+                for _, link in candidates:
+                    full_url = urljoin("https://www.enexgroup.gr", link.replace("&amp;", "&"))
+                    dl = requests.get(full_url, headers=HEADERS, timeout=60)
+                    if dl.status_code == 200 and len(dl.content) > 2000:
+                        return dl.content
+    except Exception:
+        pass
+
+    # 2. Fallback μέσω HTML σελίδας (σε περίπτωση καθυστέρησης του RSS)
+    try:
+        resp = requests.get(PAGE_URL, headers=HEADERS, timeout=60)
+        if resp.status_code == 200:
+            pattern = re.compile(
+                rf'<a[^>]+href=["\']([^"\']+)["\'][^>]*>[^<]*{yyyymmdd}_EL-DAM_Results_EN_v(\d+)',
+                re.IGNORECASE
+            )
+            matches = pattern.findall(resp.text)
+            if matches:
+                matches.sort(key=lambda x: int(x[1]), reverse=True)
+                for href, _ in matches:
+                    full_url = urljoin("https://www.enexgroup.gr", href.replace("&amp;", "&"))
+                    dl = requests.get(full_url, headers=HEADERS, timeout=60)
+                    if dl.status_code == 200 and len(dl.content) > 2000:
+                        return dl.content
+    except Exception:
+        pass
+
     return None
 
 def process_results(xlsx_bytes: bytes, delivery_date: dt.date):

@@ -14,7 +14,7 @@ PARK_START_HOUR = 6
 PARK_END_HOUR   = 20 
 
 RETRY_EVERY_SEC = 10 * 60 
-CUTOFF_TIME_GR  = dt.time(18, 0)
+CUTOFF_TIME_GR  = dt.time(23, 59)
 
 BASE_URL = "https://www.enexgroup.gr/documents/20126/200106/{d}_EL-DAM_Results_EN_v{ver:02d}.xlsx"
 

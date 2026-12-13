@@ -2,18 +2,16 @@
 import os, io, re, time, datetime as dt
 import xml.etree.ElementTree as ET
 from urllib.parse import urljoin
-import urllib3
-import requests
 import pandas as pd
 import smtplib
 from email.message import EmailMessage
 from zoneinfo import ZoneInfo
-
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+from playwright.sync_api import sync_playwright
 
 # ===== ΡΥΘΜΙΣΕΙΣ =====
 TZ_GR = ZoneInfo("Europe/Athens")
 
+# Ώρες λειτουργίας πάρκου σε ώρα Ελλάδας (06:00 έως 20:59)
 PARK_START_HOUR = 6
 PARK_END_HOUR   = 20 
 
@@ -22,12 +20,6 @@ CUTOFF_TIME_GR  = dt.time(23, 59)
 
 RSS_URL  = "https://www.enexgroup.gr/el/web/guest/markets-publications-el-day-ahead-market/-/asset_publisher/6eBaUXF5VIb7/rss"
 PAGE_URL = "https://www.enexgroup.gr/el/web/guest/markets-publications-el-day-ahead-market"
-
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "el-GR,el;q=0.9,en-US;q=0.8,en;q=0.7",
-}
 
 SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 587
@@ -50,63 +42,98 @@ def send_mail(subject: str, body: str):
 
 def try_download_xlsx(yyyymmdd: str) -> bytes | None:
     file_regex = re.compile(rf"{yyyymmdd}_EL-DAM_Results_EN_v(\d+)", re.IGNORECASE)
-    session = requests.Session()
-    session.headers.update(HEADERS)
 
-    # 1. Έλεγχος μέσω RSS Feed
     try:
-        print(f"[DEBUG] Fetching RSS: {RSS_URL}", flush=True)
-        r = session.get(RSS_URL, timeout=60, verify=False)
-        print(f"[DEBUG] RSS status: {r.status_code}, len: {len(r.content)}", flush=True)
-        if r.status_code == 200 and r.content:
-            root = ET.fromstring(r.content)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                headless=True,
+                args=["--disable-blink-features=AutomationControlled"]
+            )
+            context = browser.new_context(
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                locale="el-GR",
+                accept_downloads=True
+            )
+            page = context.new_page()
+
+            # 1. Επίσκεψη στην κύρια σελίδα ώστε να περάσει τυχόν έλεγχο ασφαλείας (Cloudflare/WAF)
+            print(f"[DEBUG] Opening page in Chromium: {PAGE_URL}", flush=True)
+            page.goto(PAGE_URL, wait_until="networkidle", timeout=60000)
+            page.wait_for_timeout(3000)
+
+            # 2. Αναζήτηση του αρχείου απευθείας στα links της σελίδας
+            links = page.locator("a").all()
             candidates = []
-            for item in root.findall(".//item"):
-                title = (item.findtext("title") or "").strip()
-                link = (item.findtext("link") or "").strip()
-                m = file_regex.search(title) or file_regex.search(link)
-                if m and link:
-                    candidates.append((int(m.group(1)), link))
-            print(f"[DEBUG] RSS matching candidates: {candidates}", flush=True)
+            for link in links:
+                try:
+                    txt = (link.inner_text() or "").strip()
+                    href = link.get_attribute("href") or ""
+                    m = file_regex.search(txt) or file_regex.search(href)
+                    if m and href:
+                        candidates.append((int(m.group(1)), href, link))
+                except Exception:
+                    continue
+
+            print(f"[DEBUG] Page matching candidates: {len(candidates)}", flush=True)
+
             if candidates:
                 candidates.sort(key=lambda x: x[0], reverse=True)
-                for _, link in candidates:
-                    full_url = urljoin("https://www.enexgroup.gr", link.replace("&amp;", "&"))
-                    print(f"[DEBUG] Downloading from RSS link: {full_url}", flush=True)
-                    dl = session.get(full_url, timeout=60, verify=False)
-                    print(f"[DEBUG] Download status: {dl.status_code}, len: {len(dl.content)}", flush=True)
-                    if dl.status_code == 200 and len(dl.content) > 2000:
-                        return dl.content
-    except Exception as e:
-        print(f"[DEBUG] RSS error: {e}", flush=True)
+                for ver, href, link_el in candidates:
+                    full_url = urljoin("https://www.enexgroup.gr", href)
+                    print(f"[DEBUG] Trying download v{ver:02d}: {full_url}", flush=True)
+                    # Δοκιμή λήψης με τα cookies του browser
+                    resp = context.request.get(full_url, timeout=60000)
+                    print(f"[DEBUG] Browser request status: {resp.status}, len: {len(resp.body())}", flush=True)
+                    if resp.status == 200 and len(resp.body()) > 2000:
+                        browser.close()
+                        return resp.body()
 
-    # 2. Fallback μέσω HTML σελίδας
-    try:
-        print(f"[DEBUG] Fetching HTML page: {PAGE_URL}", flush=True)
-        resp = session.get(PAGE_URL, timeout=60, verify=False)
-        print(f"[DEBUG] HTML status: {resp.status_code}, len: {len(resp.text)}", flush=True)
-        if resp.status_code == 200:
-            pattern = re.compile(
-                rf'<a[^>]+href=["\']([^"\']+)["\'][^>]*>[^<]*{yyyymmdd}_EL-DAM_Results_EN_v(\d+)',
-                re.IGNORECASE
-            )
-            matches = pattern.findall(resp.text)
-            print(f"[DEBUG] HTML matches: {matches}", flush=True)
-            if matches:
-                matches.sort(key=lambda x: int(x[1]), reverse=True)
-                for href, _ in matches:
-                    full_url = urljoin("https://www.enexgroup.gr", href.replace("&amp;", "&"))
-                    dl = session.get(full_url, timeout=60, verify=False)
-                    if dl.status_code == 200 and len(dl.content) > 2000:
-                        return dl.content
+                    # Εναλλακτικά: πραγματικό click στο link για download
+                    try:
+                        with page.expect_download(timeout=30000) as download_info:
+                            link_el.click()
+                        download = download_info.value
+                        path = download.path()
+                        if path:
+                            with open(path, "rb") as f:
+                                data = f.read()
+                            if len(data) > 2000:
+                                browser.close()
+                                return data
+                    except Exception as e:
+                        print(f"[DEBUG] Click download failed: {e}", flush=True)
+
+            # 3. Fallback: Έλεγχος του RSS feed μέσα από τον ίδιο browser session
+            print(f"[DEBUG] Checking RSS via browser session: {RSS_URL}", flush=True)
+            rss_resp = context.request.get(RSS_URL, timeout=60000)
+            print(f"[DEBUG] RSS status: {rss_resp.status}", flush=True)
+            if rss_resp.status == 200:
+                root = ET.fromstring(rss_resp.body())
+                rss_candidates = []
+                for item in root.findall(".//item"):
+                    title = (item.findtext("title") or "").strip()
+                    link = (item.findtext("link") or "").strip()
+                    m = file_regex.search(title) or file_regex.search(link)
+                    if m and link:
+                        rss_candidates.append((int(m.group(1)), link))
+                rss_candidates.sort(key=lambda x: x[0], reverse=True)
+                for _, link in rss_candidates:
+                    full_url = urljoin("https://www.enexgroup.gr", link.replace("&amp;", "&"))
+                    dl = context.request.get(full_url, timeout=60000)
+                    if dl.status == 200 and len(dl.body()) > 2000:
+                        browser.close()
+                        return dl.body()
+
+            browser.close()
     except Exception as e:
-        print(f"[DEBUG] HTML error: {e}", flush=True)
+        print(f"[DEBUG] Playwright error: {e}", flush=True)
 
     return None
 
 def process_results(xlsx_bytes: bytes, delivery_date: dt.date):
     df = pd.read_excel(io.BytesIO(xlsx_bytes))
     
+    # Φιλτράρισμα Ελλάδας
     if "BIDDING_ZONE" in df.columns:
         df = df[df["BIDDING_ZONE"].astype(str).str.upper() == "GR"].copy()
     elif "BIDDING_ZONE_DESCR" in df.columns:

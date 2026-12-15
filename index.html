@@ -1,466 +1,1019 @@
 <!DOCTYPE html>
-<html lang="el">
+<html lang="el" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EnEx DAM Monitor | Τιμές Ενέργειας Φ/Β</title>
+  <title>EnEx DAM Monitor | Τιμές Επόμενης Ημέρας & Μηνιαία Στατιστικά (GR)</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        }
+      }
+    };
+  </script>
   <style>
     body {
-      background-color: #060b14;
-      background-image: 
-        radial-gradient(circle at 15% 0%, rgba(16, 185, 129, 0.08) 0%, transparent 40%),
-        radial-gradient(circle at 85% 10%, rgba(59, 130, 246, 0.09) 0%, transparent 45%);
-      color: #f8fafc;
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #090d16;
+      color: #f1f5f9;
+      background-image:
+        radial-gradient(at 10% 0%, rgba(56, 189, 248, 0.08) 0px, transparent 50%),
+        radial-gradient(at 90% 10%, rgba(16, 185, 129, 0.07) 0px, transparent 50%);
+      min-height: 100vh;
     }
     .glass-card {
-      background: linear-gradient(145deg, rgba(19, 28, 49, 0.85), rgba(13, 20, 36, 0.92));
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border: 1px solid rgba(51, 65, 85, 0.55);
-      border-radius: 1.25rem;
-      box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.45), inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
-      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+      background: rgba(17, 24, 39, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
     }
-    .kpi-card:hover {
-      transform: translateY(-2px);
-      border-color: rgba(99, 102, 241, 0.4);
+    .mono-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
     }
-    .tabular-nums { font-variant-numeric: tabular-nums; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: #090e1a; }
-    ::-webkit-scrollbar-thumb { background: #283548; border-radius: 9999px; }
-    input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.8); cursor: pointer; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
   </style>
 </head>
-<body class="min-h-screen p-3 sm:p-6 md:p-8 antialiased">
-  <div class="max-w-6xl mx-auto space-y-6">
+<body class="antialiased selection:bg-sky-500/30 selection:text-sky-200">
 
-    <!-- Header -->
-    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 glass-card p-5 sm:p-6">
-      <div class="flex items-center gap-3.5">
-        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400/20 to-orange-500/10 border border-amber-400/30 flex items-center justify-center text-amber-400 text-2xl">
-          ⚡
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+    <!-- HEADER & CONTROLS -->
+    <header class="glass-card rounded-2xl p-5 sm:p-6 shadow-2xl">
+      <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+        <div class="flex items-start sm:items-center gap-3.5">
+          <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-400/20 to-orange-500/20 border border-amber-400/30 flex items-center justify-center shrink-0 text-amber-400 text-xl shadow-inner">
+            ⚡
+          </div>
+          <div>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white">EnEx DAM Monitor</h1>
+              <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                GR
+              </span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-400 mt-0.5 flex items-center gap-2 flex-wrap">
+              <span id="statusDot" class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span>
+              <span id="headerSubtitle">Φόρτωση δεδομένων αγοράς...</span>
+            </p>
+          </div>
         </div>
-        <div>
-          <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white flex items-center gap-2.5">
-            <span>EnEx DAM Monitor</span>
-            <span class="text-[11px] font-bold tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">GR</span>
-          </h1>
-          <p class="text-slate-400 text-xs sm:text-sm mt-1 flex items-center gap-1.5" id="sourceLabel">
-            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span>Αρχικοποίηση...</span>
-          </p>
+
+        <!-- CONTROLS BAR -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <!-- Mode Switch: Ημερήσια / Μηνιαία -->
+          <div class="inline-flex rounded-xl bg-slate-900/90 p-1 border border-slate-800">
+            <button id="btnViewDaily" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-sky-600 text-white shadow">
+              📅 Ημερήσια
+            </button>
+            <button id="btnViewMonthly" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-400 hover:text-white">
+              📆 Μηνιαία
+            </button>
+          </div>
+
+          <!-- Daily Controls -->
+          <div id="dailyControls" class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex rounded-xl bg-slate-900/90 p-1 border border-slate-800">
+              <button id="btnToday" class="px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-400 hover:text-white">
+                Σήμερα
+              </button>
+              <button id="btnTomorrow" class="px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all bg-indigo-600 text-white shadow">
+                Αύριο
+              </button>
+            </div>
+            <input type="date" id="datePicker" class="bg-slate-900/90 border border-slate-800 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-indigo-500" />
+          </div>
+
+          <!-- Monthly Controls -->
+          <div id="monthlyControls" class="hidden items-center gap-2">
+            <input type="month" id="monthPicker" class="bg-slate-900/90 border border-slate-800 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-sky-500" />
+          </div>
+
+          <!-- Unit Toggle -->
+          <button id="btnUnitToggle" title="Εναλλαγή μονάδας μέτρησης" class="bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-amber-300 text-xs sm:text-sm font-semibold rounded-xl px-3.5 py-2 transition-all flex items-center gap-1.5">
+            <span>⇄</span>
+            <span id="unitLabel">€/kWh</span>
+          </button>
         </div>
       </div>
+    </header>
 
-      <div class="flex flex-wrap items-center gap-2.5">
-        <div class="flex bg-slate-950/80 rounded-xl p-1 border border-slate-800/80">
-          <button id="btnToday" class="px-4 py-2 text-xs sm:text-sm rounded-lg text-slate-400 hover:text-white transition-all">Σήμερα</button>
-          <button id="btnTomorrow" class="px-4 py-2 text-xs sm:text-sm rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold shadow-md">Αύριο</button>
+    <!-- ALERT BANNER -->
+    <div id="alertBanner" class="hidden rounded-2xl p-4 sm:p-5 border transition-all shadow-lg">
+      <div class="flex items-start sm:items-center gap-3.5">
+        <div id="alertIcon" class="w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0"></div>
+        <div class="flex-1">
+          <h2 id="alertTitle" class="text-sm sm:text-base font-bold"></h2>
+          <p id="alertDesc" class="text-xs sm:text-sm mt-0.5 opacity-90"></p>
         </div>
-
-        <input type="date" id="datePicker" class="bg-slate-950/80 border border-slate-800/80 text-slate-200 text-xs sm:text-sm rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-blue-500" />
-
-        <button id="unitToggle" class="bg-slate-950/80 hover:bg-slate-900 border border-amber-500/25 text-xs sm:text-sm px-4 py-2.5 rounded-xl font-semibold text-amber-300 transition-all flex items-center gap-2">
-          <span>⇄</span>
-          <span id="unitLabel">€/kWh</span>
-        </button>
       </div>
     </div>
 
-    <!-- Alert Banner -->
-    <div id="alertBanner" class="hidden rounded-2xl p-4 sm:p-5 border transition-all shadow-xl"></div>
-
-    <!-- Filter Bar -->
+    <!-- SCOPE FILTER (Ώρες Πάρκου vs Όλο το 24ωρο) -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-      <div class="flex items-center gap-2 bg-slate-950/60 p-1.5 rounded-2xl border border-slate-800/70 w-fit">
-        <button id="filterPark" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md">
+      <div class="inline-flex rounded-xl bg-slate-900/90 p-1 border border-slate-800 self-start">
+        <button id="btnParkHours" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow">
           ☀️ Ώρες Πάρκου (06:00 - 20:59)
         </button>
-        <button id="filterAll" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white transition-all">
+        <button id="btnAllHours" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-400 hover:text-white">
           🕒 Όλο το 24ωρο
         </button>
       </div>
-      <div class="flex items-center gap-2.5">
-        <span id="demoBadge" class="hidden text-xs font-medium bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 px-3 py-1.5 rounded-xl">
+
+      <div class="flex items-center gap-2 text-xs text-slate-400">
+        <span id="demoBadge" class="hidden px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 font-medium">
           ✨ Προεπισκόπηση (Demo)
         </span>
-        <span id="resolutionBadge" class="text-xs font-medium text-slate-300 bg-slate-900/80 px-3.5 py-1.5 rounded-xl border border-slate-800/80"></span>
+        <span id="resolutionBadge" class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 font-medium">
+          Ανάλυση: 15λεπτα (MTU)
+        </span>
       </div>
     </div>
 
-    <!-- KPI Cards -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <div class="glass-card kpi-card p-5 relative overflow-hidden">
+    <!-- KPI CARDS (Δυναμικά για Ημερήσια ή Μηνιαία εικόνα) -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <!-- Negative Hours -->
+      <div class="glass-card rounded-2xl p-5 border-l-4 border-l-rose-500 shadow-lg">
         <div class="flex items-center justify-between">
-          <span class="text-slate-400 text-xs font-semibold uppercase tracking-wider">Αρνητικές Ώρες (&lt; 0)</span>
-          <span class="w-7 h-7 rounded-lg bg-rose-500/15 text-rose-400 flex items-center justify-center text-sm">📉</span>
+          <span id="kpiNegLabel" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Αρνητικές Ώρες (&lt; 0)</span>
+          <span class="w-8 h-8 rounded-lg bg-rose-500/15 text-rose-400 flex items-center justify-center text-sm">📉</span>
         </div>
-        <div class="text-2xl sm:text-3xl font-extrabold mt-2.5 text-rose-400 tabular-nums" id="kpiNegHours">-</div>
-        <div class="text-xs text-slate-400 mt-1.5 font-medium" id="kpiNegRange">-</div>
+        <div class="mt-3 flex items-baseline gap-2">
+          <span id="kpiNegativeHours" class="text-3xl font-extrabold text-rose-400 mono-num">0.00 ώρες</span>
+        </div>
+        <p id="kpiNegativeRange" class="text-xs text-slate-400 mt-1.5 truncate">Καμία</p>
       </div>
 
-      <div class="glass-card kpi-card p-5 relative overflow-hidden">
+      <!-- Zero Hours -->
+      <div class="glass-card rounded-2xl p-5 border-l-4 border-l-amber-400 shadow-lg">
         <div class="flex items-center justify-between">
-          <span class="text-slate-400 text-xs font-semibold uppercase tracking-wider">Μηδενικές Ώρες (= 0)</span>
-          <span class="w-7 h-7 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center text-sm">⏸️</span>
+          <span id="kpiZeroLabel" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Μηδενικές Ώρες (= 0)</span>
+          <span class="w-8 h-8 rounded-lg bg-amber-400/15 text-amber-300 flex items-center justify-center text-sm">⏸️</span>
         </div>
-        <div class="text-2xl sm:text-3xl font-extrabold mt-2.5 text-amber-400 tabular-nums" id="kpiZeroHours">-</div>
-        <div class="text-xs text-slate-400 mt-1.5 font-medium" id="kpiZeroRange">-</div>
+        <div class="mt-3 flex items-baseline gap-2">
+          <span id="kpiZeroHours" class="text-3xl font-extrabold text-amber-300 mono-num">0.00 ώρες</span>
+        </div>
+        <p id="kpiZeroRange" class="text-xs text-slate-400 mt-1.5 truncate">Καμία</p>
       </div>
 
-      <div class="glass-card kpi-card p-5 relative overflow-hidden">
+      <!-- Min / Max Price -->
+      <div class="glass-card rounded-2xl p-5 border-l-4 border-l-sky-500 shadow-lg">
         <div class="flex items-center justify-between">
-          <span class="text-slate-400 text-xs font-semibold uppercase tracking-wider">Ελάχιστη / Μέγιστη</span>
-          <span class="w-7 h-7 rounded-lg bg-blue-500/15 text-blue-400 flex items-center justify-center text-sm">📊</span>
+          <span id="kpiMinMaxLabel" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Ελάχιστη / Μέγιστη</span>
+          <span class="w-8 h-8 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center text-sm">📊</span>
         </div>
-        <div class="text-base sm:text-lg font-bold mt-3 text-white tabular-nums" id="kpiMinMax">-</div>
-        <div class="text-xs text-slate-400 mt-2 font-medium" id="kpiMinMaxTimes">-</div>
+        <div class="mt-3">
+          <div id="kpiMinMax" class="text-lg sm:text-xl font-bold text-white mono-num">-- / --</div>
+        </div>
+        <p id="kpiMinMaxTimes" class="text-xs text-slate-400 mt-1.5 truncate">Min: -- | Max: --</p>
       </div>
 
-      <div class="glass-card kpi-card p-5 relative overflow-hidden">
+      <!-- Average Price -->
+      <div class="glass-card rounded-2xl p-5 border-l-4 border-l-emerald-500 shadow-lg">
         <div class="flex items-center justify-between">
-          <span class="text-slate-400 text-xs font-semibold uppercase tracking-wider">Μέση Τιμή Διαστήματος</span>
-          <span class="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center text-sm">💰</span>
+          <span id="kpiAvgLabel" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Μέση Τιμή Διαστήματος</span>
+          <span class="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center text-sm">💰</span>
         </div>
-        <div class="text-2xl sm:text-3xl font-extrabold mt-2.5 text-emerald-400 tabular-nums" id="kpiAvg">-</div>
-        <div class="text-xs text-slate-400 mt-1.5 font-medium">Μέσος όρος επιλεγμένων ωρών</div>
+        <div class="mt-3 flex items-baseline gap-2">
+          <span id="kpiAvgPrice" class="text-2xl sm:text-3xl font-extrabold text-emerald-400 mono-num">--</span>
+        </div>
+        <p id="kpiAvgSub" class="text-xs text-slate-400 mt-1.5">Μέσος όρος επιλεγμένων ωρών</p>
       </div>
-    </div>
+    </section>
 
-    <!-- Chart -->
-    <div class="glass-card p-5 sm:p-6">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+    <!-- CHART SECTION -->
+    <section class="glass-card rounded-2xl p-5 sm:p-6 shadow-xl">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <div>
-          <h2 class="text-base sm:text-lg font-bold text-white">Καμπύλη Τιμών Επόμενης Ημέρας</h2>
-          <p class="text-xs text-slate-400 mt-0.5">Ωριαία / 15λεπτη διακύμανση Τιμής Εκκαθάρισης Αγοράς (MCP)</p>
+          <h3 id="chartTitle" class="text-base sm:text-lg font-bold text-white">Καμπύλη Τιμών</h3>
+          <p id="chartSubtitle" class="text-xs text-slate-400">Διακύμανση Τιμής Εκκαθάρισης Αγοράς (MCP)</p>
         </div>
-        <div class="flex items-center gap-4 text-xs font-medium text-slate-300 bg-slate-950/60 px-3.5 py-2 rounded-xl border border-slate-800/80">
-          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> Θετική</span>
-          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Μηδενική</span>
-          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Αρνητική</span>
+        <div id="chartLegend" class="flex flex-wrap items-center gap-3 text-xs">
+          <span class="flex items-center gap-1.5 text-slate-300"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Θετική</span>
+          <span class="flex items-center gap-1.5 text-slate-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Μηδενική</span>
+          <span class="flex items-center gap-1.5 text-slate-300"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Αρνητική</span>
         </div>
       </div>
-      <div class="h-64 sm:h-80 w-full">
+
+      <!-- Loading / Empty State -->
+      <div id="chartEmptyState" class="hidden py-16 text-center space-y-2">
+        <div class="text-3xl">⏳</div>
+        <p id="emptyStateTitle" class="text-sm font-semibold text-slate-200">Δεν έχουν δημοσιευτεί ακόμα τιμές</p>
+        <p id="emptyStateSub" class="text-xs text-slate-400 max-w-md mx-auto">
+          Τα αποτελέσματα της Αγοράς Επόμενης Ημέρας (DAM) του EnEx Group δημοσιεύονται καθημερινά μετά τις 13:30 - 14:00 ώρα Ελλάδας.
+        </p>
+      </div>
+
+      <div id="chartContainer" class="relative h-72 sm:h-80 w-full">
         <canvas id="priceChart"></canvas>
       </div>
-    </div>
+    </section>
 
-    <!-- Detailed Table -->
-    <div class="glass-card overflow-hidden">
-      <div class="p-5 border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 class="text-base sm:text-lg font-bold text-white">Αναλυτικός Πίνακας Τιμών</h2>
-          <p class="text-xs text-slate-400 mt-0.5">Αναλυτική καταγραφή ανά χρονικό διάστημα (Ώρα Ελλάδας)</p>
+    <!-- COLLAPSIBLE DROPDOWN DETAILED TABLE -->
+    <section class="glass-card rounded-2xl overflow-hidden shadow-xl">
+      <!-- Clickable Dropdown Header -->
+      <div id="tableAccordionHeader" role="button" tabindex="0" class="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none hover:bg-slate-800/35 transition-colors">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-slate-800/90 border border-slate-700/80 flex items-center justify-center text-slate-300 shrink-0">
+            📋
+          </div>
+          <div>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h3 id="tableTitle" class="text-base sm:text-lg font-bold text-white">Αναλυτικός Πίνακας Τιμών</h3>
+              <span id="tableRowCountBadge" class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+                0 εγγραφές
+              </span>
+            </div>
+            <p id="tableSubtitle" class="text-xs text-slate-400 mt-0.5">Πατήστε για προβολή ή απόκρυψη αναλυτικών εγγραφών</p>
+          </div>
         </div>
-        <button id="onlyAlertsBtn" class="text-xs font-semibold px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition-all">
-          Φίλτρο: Όλες οι ώρες
-        </button>
-      </div>
-      <div class="overflow-x-auto max-h-[500px]">
-        <table class="w-full text-left border-collapse">
-          <thead class="bg-slate-950/90 text-slate-400 text-xs uppercase tracking-wider sticky top-0 z-10">
-            <tr>
-              <th class="py-3.5 px-5">Ώρα (Ελλάδας)</th>
-              <th class="py-3.5 px-5">Τιμή (€/kWh)</th>
-              <th class="py-3.5 px-5">Τιμή (€/MWh)</th>
-              <th class="py-3.5 px-5">Κατάσταση</th>
-            </tr>
-          </thead>
-          <tbody id="tableBody" class="divide-y divide-slate-800/60 text-sm tabular-nums"></tbody>
-        </table>
-      </div>
-    </div>
 
+        <div class="flex items-center gap-3 self-end sm:self-center">
+          <select id="tableFilter" class="bg-slate-900 border border-slate-800 text-slate-300 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-indigo-500">
+            <option value="all">Φίλτρο: Όλες οι εγγραφές</option>
+            <option value="non_positive">Μόνο Αρνητικές &amp; Μηδενικές (≤ 0)</option>
+            <option value="negative">Μόνο Αρνητικές (&lt; 0)</option>
+          </select>
+          <span id="tableToggleIcon" class="w-8 h-8 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-300 text-xs transition-transform duration-200">
+            ▼
+          </span>
+        </div>
+      </div>
+
+      <!-- Collapsible Body (Κλειστό από προεπιλογή) -->
+      <div id="tableAccordionBody" class="hidden border-t border-slate-800/80">
+        <div class="overflow-x-auto max-h-[480px]">
+          <table class="w-full text-left border-collapse">
+            <thead id="tableHead" class="sticky top-0 bg-slate-900/95 backdrop-blur border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+              <!-- Συμπληρώνεται δυναμικά -->
+            </thead>
+            <tbody id="priceTableBody" class="divide-y divide-slate-800/60 text-xs sm:text-sm">
+              <!-- Συμπληρώνεται δυναμικά -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <footer class="text-center text-xs text-slate-500 pb-4">
+      EnEx Group Day-Ahead Market (DAM) Monitor • Ώρα Ελλάδας (Europe/Athens)
+    </footer>
   </div>
 
   <script>
-    let rawData = null;
-    let parkOnly = true;
-    let useKwh = true;
-    let onlyZeroOrNeg = false;
-    let chartInstance = null;
+    // --- STATE ---
+    const state = {
+      viewMode: 'daily', // 'daily' | 'monthly'
+      date: '',
+      month: '',
+      unit: 'kwh',       // 'kwh' (€/kWh) | 'mwh' (€/MWh)
+      parkHoursOnly: true,
+      tableFilter: 'all',
+      isTableOpen: false, // Κλειστό από προεπιλογή (Dropdown)
+      rawSlots: [],
+      slotHours: 0.25,
+      monthlyDays: [],
+      isDemo: false,
+      source: '',
+      chartInstance: null,
+    };
 
-    const datePicker = document.getElementById("datePicker");
-    const btnToday = document.getElementById("btnToday");
-    const btnTomorrow = document.getElementById("btnTomorrow");
-    const unitToggle = document.getElementById("unitToggle");
-    const unitLabel = document.getElementById("unitLabel");
-    const filterPark = document.getElementById("filterPark");
-    const filterAll = document.getElementById("filterAll");
-    const onlyAlertsBtn = document.getElementById("onlyAlertsBtn");
+    // --- DOM ELEMENTS ---
+    const btnViewDaily = document.getElementById('btnViewDaily');
+    const btnViewMonthly = document.getElementById('btnViewMonthly');
+    const dailyControls = document.getElementById('dailyControls');
+    const monthlyControls = document.getElementById('monthlyControls');
 
-    function getAthensDateOffset(days) {
+    const datePicker = document.getElementById('datePicker');
+    const monthPicker = document.getElementById('monthPicker');
+    const btnToday = document.getElementById('btnToday');
+    const btnTomorrow = document.getElementById('btnTomorrow');
+    const btnUnitToggle = document.getElementById('btnUnitToggle');
+    const unitLabel = document.getElementById('unitLabel');
+    const btnParkHours = document.getElementById('btnParkHours');
+    const btnAllHours = document.getElementById('btnAllHours');
+    const tableFilter = document.getElementById('tableFilter');
+    const headerSubtitle = document.getElementById('headerSubtitle');
+    const statusDot = document.getElementById('statusDot');
+    const demoBadge = document.getElementById('demoBadge');
+    const resolutionBadge = document.getElementById('resolutionBadge');
+
+    // Accordion elements
+    const tableAccordionHeader = document.getElementById('tableAccordionHeader');
+    const tableAccordionBody = document.getElementById('tableAccordionBody');
+    const tableToggleIcon = document.getElementById('tableToggleIcon');
+    const tableRowCountBadge = document.getElementById('tableRowCountBadge');
+
+    // --- DATE HELPERS ---
+    function getGreeceDateStr(offsetDays = 0) {
       const now = new Date();
-      const grStr = now.toLocaleDateString("en-CA", { timeZone: "Europe/Athens" });
-      const [y, m, d] = grStr.split("-").map(Number);
-      const dt = new Date(Date.UTC(y, m - 1, d + days));
-      return dt.toISOString().split("T")[0];
+      const shifted = new Date(now.getTime() + offsetDays * 86400000);
+      return shifted.toLocaleString('en-CA', {
+        timeZone: 'Europe/Athens',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      });
     }
 
-    const todayStr = getAthensDateOffset(0);
-    const tomorrowStr = getAthensDateOffset(1);
-    datePicker.value = todayStr; // Ξεκινάμε με "Σήμερα" ώστε να δείχνει αμέσως πραγματικές τιμές
-
-    function updateDateButtons() {
-      const val = datePicker.value;
-      btnToday.className = val === todayStr
-        ? "px-4 py-2 text-xs sm:text-sm rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold shadow-md transition-all"
-        : "px-4 py-2 text-xs sm:text-sm rounded-lg text-slate-400 hover:text-white transition-all";
-      btnTomorrow.className = val === tomorrowStr
-        ? "px-4 py-2 text-xs sm:text-sm rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold shadow-md transition-all"
-        : "px-4 py-2 text-xs sm:text-sm rounded-lg text-slate-400 hover:text-white transition-all";
+    function getGreeceHour() {
+      const h = new Date().toLocaleString('en-US', {
+        timeZone: 'Europe/Athens',
+        hour: 'numeric',
+        hour12: false
+      });
+      return parseInt(h, 10);
     }
 
-    function generateMockData(dateStr, reasonText) {
+    function formatPrice(mcpMwh) {
+      if (state.unit === 'kwh') {
+        const val = mcpMwh / 1000;
+        return `${val.toFixed(4)} €/kWh`;
+      }
+      return `${mcpMwh.toFixed(2)} €/MWh`;
+    }
+
+    // --- DEMO FALLBACK DATA ---
+    function generateDemoSlots() {
       const slots = [];
+      const baseHourlyMwh = [
+        78.5, 74.2, 71.0, 69.8, 72.1, 79.4,
+        84.0, 90.2, 95.5, 102.0, 0.0, -5.2,
+        -12.4, -17.5, -14.0, 0.0, 85.0, 91.2,
+        142.0, 154.5, 164.0, 138.0, 112.0, 94.0
+      ];
       for (let h = 0; h < 24; h++) {
-        for (let m = 0; m < 60; m += 15) {
-          const timeStr = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-          let priceMwh = 95;
-          if (h >= 11 && h <= 14) {
-            priceMwh = -12.5 - Math.sin((h - 11 + m / 60) * 0.8) * 5;
-          } else if (h === 10 || h === 15) {
-            priceMwh = 0;
-          } else if (h >= 18 && h <= 21) {
-            priceMwh = 140 + (h - 18) * 12;
-          } else {
-            priceMwh = 78 + (h % 5) * 6;
-          }
+        for (let q = 0; q < 4; q++) {
+          const mm = String(q * 15).padStart(2, '0');
+          const hh = String(h).padStart(2, '0');
+          const jitter = baseHourlyMwh[h] === 0 ? 0 : (q - 1.5) * 0.4;
+          const mwh = Number((baseHourlyMwh[h] + jitter).toFixed(2));
           slots.push({
-            time: timeStr,
+            time: `${hh}:${mm}`,
             hour: h,
-            mcp_mwh: Number(priceMwh.toFixed(2)),
-            mcp_kwh: Number((priceMwh / 1000).toFixed(5)),
+            mcp_mwh: mwh,
+            mcp_kwh: Number((mwh / 1000).toFixed(5)),
             is_park_hours: h >= 6 && h <= 20
           });
         }
       }
-      return {
-        ok: true,
-        date: dateStr,
-        slot_hours: 0.25,
-        source: reasonText || "Demo Data",
-        slots
-      };
+      return slots;
     }
 
-    async function loadPrices(dateStr) {
-      updateDateButtons();
-      document.getElementById("sourceLabel").innerHTML = `<span class="w-2 h-2 rounded-full bg-blue-400 animate-ping"></span><span>Ανάκτηση πραγματικών τιμών για ${dateStr}...</span>`;
-      document.getElementById("demoBadge").classList.add("hidden");
+    // --- FETCH DAILY DATA ---
+    async function loadData(targetDate) {
+      state.date = targetDate;
+      datePicker.value = targetDate;
+      updateDayButtonsUI();
+
+      headerSubtitle.textContent = `Ανάκτηση τιμών για ${targetDate}...`;
+      statusDot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping';
 
       try {
-        const res = await fetch(`/api/prices?date=${dateStr}&_t=${Date.now()}`, { cache: "no-store" });
+        const res = await fetch(`/api/prices?date=${encodeURIComponent(targetDate)}&_t=${Date.now()}`, {
+          cache: 'no-store'
+        });
         if (!res.ok) throw new Error(`Server HTTP ${res.status}`);
         const data = await res.json();
 
-        if (!data.ok) throw new Error(data.error || "API Error");
+        if (!data.ok) throw new Error(data.error || 'API Error');
 
-        if (!data.slots || data.slots.length === 0) {
-          rawData = null;
-          document.getElementById("sourceLabel").innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>Δεν υπάρχουν δημοσιευμένες τιμές για ${dateStr}</span>`;
-          const banner = document.getElementById("alertBanner");
-          banner.className = "rounded-2xl p-4 sm:p-5 border bg-slate-900/90 border-amber-500/40 text-amber-100 shadow-lg";
-          banner.innerHTML = `
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div class="flex items-center gap-3.5">
-                <div class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-xl shrink-0">⏳</div>
-                <div>
-                  <div class="font-bold text-sm sm:text-base text-white">Αναμονή Δημοσίευσης (${dateStr})</div>
-                  <div class="text-xs sm:text-sm text-slate-300 mt-0.5">Τα αποτελέσματα δημοσιεύονται καθημερινά μετά τις 13:30.</div>
-                </div>
-              </div>
-              <button onclick="document.getElementById('btnToday').click()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition shrink-0">
-                Προβολή Σημερινών Τιμών
-              </button>
-            </div>`;
-          banner.classList.remove("hidden");
-          clearDashboard();
-          return;
-        }
-
-        rawData = data;
-
-        document.getElementById("sourceLabel").innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>Ημερομηνία: ${rawData.date} | Πηγή: ${rawData.source}</span>`;
-        document.getElementById("resolutionBadge").textContent = rawData.slot_hours === 0.25 ? "Ανάλυση: 15λεπτα (MTU)" : "Ανάλυση: Ωριαία";
-        renderDashboard();
-      } catch (e) {
-        rawData = generateMockData(dateStr, `Demo (${e.message})`);
-        document.getElementById("demoBadge").classList.remove("hidden");
-        document.getElementById("sourceLabel").innerHTML = `<span class="w-2 h-2 rounded-full bg-indigo-400"></span><span>Ημερομηνία: ${rawData.date} | Πηγή: ${rawData.source}</span>`;
-        document.getElementById("resolutionBadge").textContent = "Ανάλυση: 15λεπτα (MTU)";
-        renderDashboard();
+        state.rawSlots = data.slots || [];
+        state.slotHours = data.slot_hours || 0.25;
+        state.source = data.source || 'EnEx Group DAM';
+        state.isDemo = false;
+        demoBadge.classList.add('hidden');
+        statusDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
+      } catch (err) {
+        console.warn('API fallback to demo:', err.message);
+        state.rawSlots = generateDemoSlots();
+        state.slotHours = 0.25;
+        state.source = `Demo (${err.message})`;
+        state.isDemo = true;
+        demoBadge.classList.remove('hidden');
+        statusDot.className = 'inline-block w-2 h-2 rounded-full bg-indigo-400';
       }
+
+      renderDashboard();
     }
 
-    function clearDashboard() {
-      document.getElementById("kpiNegHours").textContent = "-";
-      document.getElementById("kpiNegRange").textContent = "-";
-      document.getElementById("kpiZeroHours").textContent = "-";
-      document.getElementById("kpiZeroRange").textContent = "-";
-      document.getElementById("kpiMinMax").textContent = "-";
-      document.getElementById("kpiMinMaxTimes").textContent = "-";
-      document.getElementById("kpiAvg").textContent = "-";
-      document.getElementById("resolutionBadge").textContent = "";
-      document.getElementById("tableBody").innerHTML = `<tr><td colspan="4" class="py-8 text-center text-slate-400">Δεν υπάρχουν διαθέσιμα δεδομένα για αυτή την ημερομηνία.</td></tr>`;
-      if (chartInstance) {
-        chartInstance.destroy();
-        chartInstance = null;
+    // --- FETCH MONTHLY DATA ---
+    async function loadMonthlyData(targetMonth) {
+      state.month = targetMonth;
+      monthPicker.value = targetMonth;
+
+      headerSubtitle.textContent = `Υπολογισμός μηνιαίων στατιστικών για ${targetMonth}...`;
+      statusDot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping';
+
+      try {
+        const res = await fetch(`/api/prices?month=${encodeURIComponent(targetMonth)}&_t=${Date.now()}`, {
+          cache: 'no-store'
+        });
+        if (!res.ok) throw new Error(`Server HTTP ${res.status}`);
+        const data = await res.json();
+
+        if (!data.ok) throw new Error(data.error || 'Monthly API Error');
+
+        state.monthlyDays = data.days || [];
+        state.source = data.source || 'ENTSO-E / Energy-Charts (GR)';
+        state.isDemo = false;
+        demoBadge.classList.add('hidden');
+        statusDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
+      } catch (err) {
+        console.warn('Monthly API error:', err.message);
+        state.monthlyDays = [];
+        state.source = `Σφάλμα φόρτωσης (${err.message})`;
+        statusDot.className = 'inline-block w-2 h-2 rounded-full bg-rose-400';
       }
+
+      renderDashboard();
     }
 
-    function formatPrice(slot) {
-      return useKwh ? `${slot.mcp_kwh.toFixed(4)} €/kWh` : `${slot.mcp_mwh.toFixed(2)} €/MWh`;
-    }
-
-    function renderDashboard() {
-      if (!rawData || !rawData.slots.length) return;
-
-      const slotHours = rawData.slot_hours;
-      const slots = parkOnly ? rawData.slots.filter(s => s.is_park_hours) : rawData.slots;
-
-      const negatives = slots.filter(s => s.mcp_mwh < 0);
-      const zeros = slots.filter(s => s.mcp_mwh === 0);
-
-      const negHours = (negatives.length * slotHours).toFixed(2);
-      const zeroHours = (zeros.length * slotHours).toFixed(2);
-
-      const banner = document.getElementById("alertBanner");
-      if (negatives.length > 0 || zeros.length > 0) {
-        banner.className = "rounded-2xl p-4 sm:p-5 border bg-gradient-to-r from-rose-950/80 via-rose-900/40 to-slate-900/80 border-rose-500/40 text-rose-100 shadow-lg";
-        const negText = negatives.length > 0 ? `<strong class="text-rose-300 font-bold">${negHours} ώρες αρνητικές</strong> (${negatives[0].time} - ${negatives[negatives.length - 1].time})` : "";
-        const zeroText = zeros.length > 0 ? `<strong class="text-amber-300 font-bold">${zeroHours} ώρες μηδενικές</strong> (${zeros[0].time} - ${zeros[zeros.length - 1].time})` : "";
-        banner.innerHTML = `
-          <div class="flex items-center gap-3.5">
-            <div class="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-500/30 flex items-center justify-center text-xl shrink-0">🚨</div>
-            <div>
-              <div class="font-bold text-sm sm:text-base text-white">ΠΡΟΣΟΧΗ Φ/Β (${rawData.date})</div>
-              <div class="text-xs sm:text-sm text-rose-200/90 mt-0.5">Εντοπίστηκαν ${[negText, zeroText].filter(Boolean).join(" και ")}.</div>
-            </div>
-          </div>`;
+    // --- UI STATE UPDATES ---
+    function updateModeButtonsUI() {
+      if (state.viewMode === 'daily') {
+        btnViewDaily.className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-sky-600 text-white shadow';
+        btnViewMonthly.className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-400 hover:text-white';
+        dailyControls.classList.remove('hidden');
+        dailyControls.classList.add('flex');
+        monthlyControls.classList.add('hidden');
+        monthlyControls.classList.remove('flex');
+        tableFilter.classList.remove('hidden');
       } else {
-        banner.className = "rounded-2xl p-4 sm:p-5 border bg-gradient-to-r from-emerald-950/80 via-emerald-900/40 to-slate-900/80 border-emerald-500/40 text-emerald-100 shadow-lg";
-        banner.innerHTML = `
-          <div class="flex items-center gap-3.5">
-            <div class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-xl shrink-0">✅</div>
-            <div>
-              <div class="font-bold text-sm sm:text-base text-white">ΚΑΝΟΝΙΚΗ ΛΕΙΤΟΥΡΓΙΑ (${rawData.date})</div>
-              <div class="text-xs sm:text-sm text-emerald-200/90 mt-0.5">Καμία αρνητική και καμία μηδενική τιμή στο επιλεγμένο διάστημα.</div>
-            </div>
-          </div>`;
+        btnViewMonthly.className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-sky-600 text-white shadow';
+        btnViewDaily.className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-400 hover:text-white';
+        dailyControls.classList.add('hidden');
+        dailyControls.classList.remove('flex');
+        monthlyControls.classList.remove('hidden');
+        monthlyControls.classList.add('flex');
+        tableFilter.classList.add('hidden');
       }
-      banner.classList.remove("hidden");
+    }
 
-      document.getElementById("kpiNegHours").textContent = `${negHours} ώρες`;
-      document.getElementById("kpiNegRange").textContent = negatives.length ? `${negatives[0].time} έως ${negatives[negatives.length - 1].time}` : "Καμία";
+    function updateDayButtonsUI() {
+      const today = getGreeceDateStr(0);
+      const tomorrow = getGreeceDateStr(1);
 
-      document.getElementById("kpiZeroHours").textContent = `${zeroHours} ώρες`;
-      document.getElementById("kpiZeroRange").textContent = zeros.length ? `${zeros[0].time} έως ${zeros[zeros.length - 1].time}` : "Καμία";
+      btnToday.className = state.date === today
+        ? 'px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all bg-indigo-600 text-white shadow'
+        : 'px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-400 hover:text-white';
 
-      const minSlot = slots.reduce((a, b) => a.mcp_mwh < b.mcp_mwh ? a : b);
-      const maxSlot = slots.reduce((a, b) => a.mcp_mwh > b.mcp_mwh ? a : b);
+      btnTomorrow.className = state.date === tomorrow
+        ? 'px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all bg-indigo-600 text-white shadow'
+        : 'px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-400 hover:text-white';
+    }
+
+    function updateScopeButtonsUI() {
+      if (state.parkHoursOnly) {
+        btnParkHours.className = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow';
+        btnAllHours.className = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-400 hover:text-white';
+      } else {
+        btnAllHours.className = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow';
+        btnParkHours.className = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-400 hover:text-white';
+      }
+    }
+
+    function updateAccordionUI() {
+      if (state.isTableOpen) {
+        tableAccordionBody.classList.remove('hidden');
+        tableToggleIcon.style.transform = 'rotate(180deg)';
+      } else {
+        tableAccordionBody.classList.add('hidden');
+        tableToggleIcon.style.transform = 'rotate(0deg)';
+      }
+    }
+
+    // --- MAIN RENDER DISPATCHER ---
+    function renderDashboard() {
+      unitLabel.textContent = state.unit === 'kwh' ? '€/kWh' : '€/MWh';
+      updateAccordionUI();
+
+      if (state.viewMode === 'daily') {
+        renderDailyDashboard();
+      } else {
+        renderMonthlyDashboard();
+      }
+    }
+
+    // --- RENDER DAILY DASHBOARD ---
+    function renderDailyDashboard() {
+      headerSubtitle.textContent = `Ημερομηνία: ${state.date} | Πηγή: ${state.source}`;
+      resolutionBadge.textContent = state.slotHours === 0.25 ? 'Ανάλυση: 15λεπτα (MTU)' : 'Ανάλυση: Ωριαία (60λεπτα)';
+
+      document.getElementById('kpiNegLabel').textContent = 'Αρνητικές Ώρες (< 0)';
+      document.getElementById('kpiZeroLabel').textContent = 'Μηδενικές Ώρες (= 0)';
+      document.getElementById('kpiMinMaxLabel').textContent = 'Ελάχιστη / Μέγιστη';
+      document.getElementById('kpiAvgLabel').textContent = 'Μέση Τιμή Διαστήματος';
+      document.getElementById('kpiAvgSub').textContent = 'Μέσος όρος επιλεγμένων ωρών';
+
+      document.getElementById('chartTitle').textContent = 'Καμπύλη Τιμών Επόμενης Ημέρας';
+      document.getElementById('chartSubtitle').textContent = 'Ωριαία / 15λεπτη διακύμανση Τιμής Εκκαθάρισης Αγοράς (MCP)';
+      document.getElementById('chartLegend').classList.remove('hidden');
+      document.getElementById('tableTitle').textContent = 'Αναλυτικός Πίνακας Τιμών';
+
+      const slots = state.parkHoursOnly
+        ? state.rawSlots.filter(s => s.is_park_hours)
+        : state.rawSlots;
+
+      const chartContainer = document.getElementById('chartContainer');
+      const chartEmptyState = document.getElementById('chartEmptyState');
+      const alertBanner = document.getElementById('alertBanner');
+
+      if (!slots || slots.length === 0) {
+        chartContainer.classList.add('hidden');
+        chartEmptyState.classList.remove('hidden');
+        document.getElementById('emptyStateTitle').textContent = `Δεν έχουν δημοσιευτεί ακόμα τιμές για ${state.date}`;
+        alertBanner.classList.add('hidden');
+
+        document.getElementById('kpiNegativeHours').textContent = '0.00 ώρες';
+        document.getElementById('kpiNegativeRange').textContent = 'Αναμονή δημοσίευσης';
+        document.getElementById('kpiZeroHours').textContent = '0.00 ώρες';
+        document.getElementById('kpiZeroRange').textContent = 'Αναμονή δημοσίευσης';
+        document.getElementById('kpiMinMax').textContent = '-- / --';
+        document.getElementById('kpiMinMaxTimes').textContent = 'Min: -- | Max: --';
+        document.getElementById('kpiAvgPrice').textContent = '--';
+
+        tableRowCountBadge.textContent = '0 εγγραφές';
+        document.getElementById('priceTableBody').innerHTML = `
+          <tr><td colspan="4" class="py-8 text-center text-slate-500">Δεν υπάρχουν διαθέσιμα δεδομένα για τη συγκεκριμένη ημερομηνία.</td></tr>
+        `;
+        return;
+      }
+
+      chartContainer.classList.remove('hidden');
+      chartEmptyState.classList.add('hidden');
+
+      const negSlots = slots.filter(s => s.mcp_mwh < 0);
+      const zeroSlots = slots.filter(s => s.mcp_mwh === 0);
+
+      const negHours = negSlots.length * state.slotHours;
+      const zeroHours = zeroSlots.length * state.slotHours;
+
+      const minSlot = slots.reduce((a, b) => (a.mcp_mwh < b.mcp_mwh ? a : b));
+      const maxSlot = slots.reduce((a, b) => (a.mcp_mwh > b.mcp_mwh ? a : b));
       const avgMwh = slots.reduce((acc, s) => acc + s.mcp_mwh, 0) / slots.length;
 
-      document.getElementById("kpiMinMax").textContent = `${formatPrice(minSlot)} / ${formatPrice(maxSlot)}`;
-      document.getElementById("kpiMinMaxTimes").textContent = `Min: ${minSlot.time} | Max: ${maxSlot.time}`;
-      document.getElementById("kpiAvg").textContent = useKwh ? `${(avgMwh / 1000).toFixed(4)} €/kWh` : `${avgMwh.toFixed(2)} €/MWh`;
+      document.getElementById('kpiNegativeHours').textContent = `${negHours.toFixed(2)} ώρες`;
+      document.getElementById('kpiNegativeRange').textContent = negSlots.length > 0
+        ? `${negSlots[0].time} έως ${negSlots[negSlots.length - 1].time}`
+        : 'Καμία αρνητική τιμή';
 
-      const tableSlots = onlyZeroOrNeg ? slots.filter(s => s.mcp_mwh <= 0) : slots;
-      const tbody = document.getElementById("tableBody");
-      if (tableSlots.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-slate-400">Δεν υπάρχουν εγγραφές για αυτό το φίλτρο.</td></tr>`;
+      document.getElementById('kpiZeroHours').textContent = `${zeroHours.toFixed(2)} ώρες`;
+      document.getElementById('kpiZeroRange').textContent = zeroSlots.length > 0
+        ? `${zeroSlots[0].time} έως ${zeroSlots[zeroSlots.length - 1].time}`
+        : 'Καμία μηδενική τιμή';
+
+      document.getElementById('kpiMinMax').textContent = `${formatPrice(minSlot.mcp_mwh)} / ${formatPrice(maxSlot.mcp_mwh)}`;
+      document.getElementById('kpiMinMaxTimes').textContent = `Min: ${minSlot.time} | Max: ${maxSlot.time}`;
+      document.getElementById('kpiAvgPrice').textContent = formatPrice(avgMwh);
+
+      // Alert Banner
+      alertBanner.classList.remove('hidden');
+      const alertIcon = document.getElementById('alertIcon');
+      const alertTitle = document.getElementById('alertTitle');
+      const alertDesc = document.getElementById('alertDesc');
+
+      if (negHours > 0 || zeroHours > 0) {
+        alertBanner.className = 'rounded-2xl p-4 sm:p-5 border border-rose-500/40 bg-gradient-to-r from-rose-950/70 via-rose-900/30 to-slate-900/80 shadow-lg';
+        alertIcon.className = 'w-10 h-10 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center text-xl shrink-0';
+        alertIcon.textContent = '🚨';
+        alertTitle.className = 'text-sm sm:text-base font-bold text-rose-200';
+        alertTitle.textContent = `ΠΡΟΣΟΧΗ Φ/Β (${state.date})`;
+
+        const parts = [];
+        if (negHours > 0) parts.push(`<strong class="text-rose-300">${negHours.toFixed(2)} ώρες αρνητικές</strong> (${negSlots[0].time} - ${negSlots[negSlots.length - 1].time})`);
+        if (zeroHours > 0) parts.push(`<strong class="text-amber-300">${zeroHours.toFixed(2)} ώρες μηδενικές</strong> (${zeroSlots[0].time} - ${zeroSlots[zeroSlots.length - 1].time})`);
+        alertDesc.className = 'text-xs sm:text-sm text-slate-200 mt-0.5';
+        alertDesc.innerHTML = `Εντοπίστηκαν ${parts.join(' και ')}.`;
       } else {
-        tbody.innerHTML = tableSlots.map(s => {
-          let rowClass = "hover:bg-slate-800/40 transition";
-          let badge = `<span class="px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Θετική</span>`;
-
-          if (s.mcp_mwh < 0) {
-            rowClass = "bg-rose-950/35 hover:bg-rose-950/55 text-rose-200 font-medium transition";
-            badge = `<span class="px-2.5 py-1 rounded-md text-xs font-medium bg-rose-500/20 text-rose-300 border border-rose-500/30">Αρνητική</span>`;
-          } else if (s.mcp_mwh === 0) {
-            rowClass = "bg-amber-950/35 hover:bg-amber-950/55 text-amber-200 font-medium transition";
-            badge = `<span class="px-2.5 py-1 rounded-md text-xs font-medium bg-amber-500/20 text-amber-300 border border-amber-500/30">Μηδενική</span>`;
-          }
-
-          return `
-            <tr class="${rowClass}">
-              <td class="py-3.5 px-5 font-mono font-medium">${s.time}</td>
-              <td class="py-3.5 px-5 font-mono font-semibold">${s.mcp_kwh.toFixed(4)} €/kWh</td>
-              <td class="py-3.5 px-5 font-mono text-slate-400">${s.mcp_mwh.toFixed(2)} €/MWh</td>
-              <td class="py-3.5 px-5">${badge}</td>
-            </tr>
-          `;
-        }).join("");
+        alertBanner.className = 'rounded-2xl p-4 sm:p-5 border border-emerald-500/30 bg-gradient-to-r from-emerald-950/50 via-emerald-900/20 to-slate-900/80 shadow-lg';
+        alertIcon.className = 'w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xl shrink-0';
+        alertIcon.textContent = '✅';
+        alertTitle.className = 'text-sm sm:text-base font-bold text-emerald-200';
+        alertTitle.textContent = `ΚΑΝΟΝΙΚΗ ΛΕΙΤΟΥΡΓΙΑ (${state.date})`;
+        alertDesc.className = 'text-xs sm:text-sm text-slate-300 mt-0.5';
+        alertDesc.textContent = 'Καμία αρνητική και καμία μηδενική τιμή στο επιλεγμένο διάστημα.';
       }
 
-      const ctx = document.getElementById("priceChart").getContext("2d");
-      if (chartInstance) chartInstance.destroy();
+      renderDailyChart(slots);
+      renderDailyTable(slots);
+    }
 
-      const values = slots.map(s => useKwh ? s.mcp_kwh : s.mcp_mwh);
-      const pointColors = slots.map(s => s.mcp_mwh < 0 ? "rgba(244, 63, 94, 0.85)" : (s.mcp_mwh === 0 ? "rgba(245, 158, 11, 0.85)" : "rgba(16, 185, 129, 0.85)"));
+    function renderDailyChart(slots) {
+      const ctx = document.getElementById('priceChart').getContext('2d');
+      const labels = slots.map(s => s.time);
+      const values = slots.map(s => state.unit === 'kwh' ? Number((s.mcp_mwh / 1000).toFixed(5)) : s.mcp_mwh);
 
-      chartInstance = new Chart(ctx, {
-        type: "bar",
+      const bgColors = slots.map(s => {
+        if (s.mcp_mwh < 0) return 'rgba(244, 63, 94, 0.85)';
+        if (s.mcp_mwh === 0) return 'rgba(251, 191, 36, 0.9)';
+        return 'rgba(16, 185, 129, 0.85)';
+      });
+
+      if (state.chartInstance) state.chartInstance.destroy();
+
+      state.chartInstance = new Chart(ctx, {
+        type: 'bar',
         data: {
-          labels: slots.map(s => s.time),
+          labels,
           datasets: [{
-            label: useKwh ? "Τιμή (€/kWh)" : "Τιμή (€/MWh)",
+            label: state.unit === 'kwh' ? 'Τιμή (€/kWh)' : 'Τιμή (€/MWh)',
             data: values,
-            backgroundColor: pointColors,
-            borderRadius: 6,
+            backgroundColor: bgColors,
+            borderRadius: 4,
+            barPercentage: 0.75,
           }]
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: 'rgba(15, 23, 42, 0.95)',
+              titleColor: '#f8fafc',
+              bodyColor: '#e2e8f0',
+              borderColor: 'rgba(255,255,255,0.1)',
+              borderWidth: 1,
+              padding: 10,
+              callbacks: {
+                label: (ctx) => {
+                  const s = slots[ctx.dataIndex];
+                  return ` ${formatPrice(s.mcp_mwh)} (${s.mcp_mwh.toFixed(2)} €/MWh)`;
+                }
+              }
+            }
+          },
           scales: {
-            x: { ticks: { color: "#94a3b8", maxRotation: 45 }, grid: { display: false } },
-            y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(30, 41, 59, 0.6)" } }
+            x: {
+              grid: { display: false },
+              ticks: { color: '#94a3b8', font: { size: 11 }, maxRotation: 45 }
+            },
+            y: {
+              grid: { color: 'rgba(148, 163, 184, 0.1)' },
+              ticks: { color: '#94a3b8', font: { size: 11 } }
+            }
           }
         }
       });
     }
 
-    btnToday.addEventListener("click", () => { datePicker.value = todayStr; loadPrices(todayStr); });
-    btnTomorrow.addEventListener("click", () => { datePicker.value = tomorrowStr; loadPrices(tomorrowStr); });
-    datePicker.addEventListener("change", () => loadPrices(datePicker.value));
+    function renderDailyTable(slots) {
+      let filtered = slots;
+      if (state.tableFilter === 'non_positive') {
+        filtered = slots.filter(s => s.mcp_mwh <= 0);
+      } else if (state.tableFilter === 'negative') {
+        filtered = slots.filter(s => s.mcp_mwh < 0);
+      }
 
-    unitToggle.addEventListener("click", () => {
-      useKwh = !useKwh;
-      unitLabel.textContent = useKwh ? "€/kWh" : "€/MWh";
+      tableRowCountBadge.textContent = `${filtered.length} εγγραφές`;
+
+      document.getElementById('tableHead').innerHTML = `
+        <tr>
+          <th class="py-3.5 px-5 font-semibold">Ώρα (Ελλάδας)</th>
+          <th class="py-3.5 px-5 font-semibold">Τιμή (€/kWh)</th>
+          <th class="py-3.5 px-5 font-semibold">Τιμή (€/MWh)</th>
+          <th class="py-3.5 px-5 font-semibold">Κατάσταση</th>
+        </tr>
+      `;
+
+      const tbody = document.getElementById('priceTableBody');
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-slate-400">Δεν βρέθηκαν ώρες με το επιλεγμένο φίλτρο.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(s => {
+        const kwh = (s.mcp_mwh / 1000).toFixed(4);
+        let badge = `<span class="px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Θετική</span>`;
+        let rowBg = 'hover:bg-slate-800/40';
+        let priceColor = 'text-slate-200';
+
+        if (s.mcp_mwh < 0) {
+          badge = `<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">Αρνητική</span>`;
+          rowBg = 'bg-rose-950/20 hover:bg-rose-950/35';
+          priceColor = 'text-rose-400 font-bold';
+        } else if (s.mcp_mwh === 0) {
+          badge = `<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">Μηδενική</span>`;
+          rowBg = 'bg-amber-950/20 hover:bg-amber-950/35';
+          priceColor = 'text-amber-300 font-bold';
+        }
+
+        return `
+          <tr class="${rowBg} transition-colors">
+            <td class="py-3 px-5 mono-num text-slate-300">${s.time}</td>
+            <td class="py-3 px-5 mono-num ${priceColor}">${kwh} €/kWh</td>
+            <td class="py-3 px-5 mono-num text-slate-400">${s.mcp_mwh.toFixed(2)} €/MWh</td>
+            <td class="py-3 px-5">${badge}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // --- RENDER MONTHLY DASHBOARD ---
+    function renderMonthlyDashboard() {
+      headerSubtitle.textContent = `Μηνιαία Σύνοψη: ${state.month} | Πηγή: ${state.source}`;
+      resolutionBadge.textContent = `Ημέρες με δεδομένα: ${state.monthlyDays.length}`;
+
+      document.getElementById('kpiNegLabel').textContent = 'Σύνολο Αρνητικών Ωρών Μήνα';
+      document.getElementById('kpiZeroLabel').textContent = 'Σύνολο Μηδενικών Ωρών Μήνα';
+      document.getElementById('kpiMinMaxLabel').textContent = 'Χαμηλότερη / Υψηλότερη Μήνα';
+      document.getElementById('kpiAvgLabel').textContent = 'Μέση Τιμή Μήνα';
+      document.getElementById('kpiAvgSub').textContent = state.parkHoursOnly ? 'Μέσος όρος ωρών πάρκου (06:00-20:59)' : 'Μέσος όρος 24ώρου μήνα';
+
+      document.getElementById('chartTitle').textContent = `Μηνιαία Εξέλιξη Μέσης Τιμής (${state.month})`;
+      document.getElementById('chartSubtitle').textContent = 'Μέση ημερήσια τιμή εκκαθάρισης ανά ημέρα του μήνα';
+      document.getElementById('chartLegend').classList.add('hidden');
+      document.getElementById('tableTitle').textContent = `Αναλυτικός Πίνακας Ημερών (${state.month})`;
+
+      const chartContainer = document.getElementById('chartContainer');
+      const chartEmptyState = document.getElementById('chartEmptyState');
+      const alertBanner = document.getElementById('alertBanner');
+
+      if (!state.monthlyDays || state.monthlyDays.length === 0) {
+        chartContainer.classList.add('hidden');
+        chartEmptyState.classList.remove('hidden');
+        document.getElementById('emptyStateTitle').textContent = `Δεν βρέθηκαν δεδομένα για τον μήνα ${state.month}`;
+        alertBanner.classList.add('hidden');
+        tableRowCountBadge.textContent = '0 ημέρες';
+        return;
+      }
+
+      chartContainer.classList.remove('hidden');
+      chartEmptyState.classList.add('hidden');
+
+      let totalNegHours = 0;
+      let totalZeroHours = 0;
+      let negDaysCount = 0;
+      let zeroDaysCount = 0;
+
+      let globalMinSlot = null;
+      let globalMaxSlot = null;
+      let sumMwh = 0;
+      let countSlots = 0;
+
+      const daySummaries = state.monthlyDays.map(dayObj => {
+        const slots = state.parkHoursOnly
+          ? dayObj.slots.filter(s => s.is_park_hours)
+          : dayObj.slots;
+
+        const sh = dayObj.slot_hours || 0.25;
+        const negCount = slots.filter(s => s.mcp_mwh < 0).length;
+        const zeroCount = slots.filter(s => s.mcp_mwh === 0).length;
+
+        const negH = negCount * sh;
+        const zeroH = zeroCount * sh;
+
+        if (negH > 0) negDaysCount++;
+        if (zeroH > 0) zeroDaysCount++;
+        totalNegHours += negH;
+        totalZeroHours += zeroH;
+
+        let dayMin = null, dayMax = null, daySum = 0;
+        for (const s of slots) {
+          daySum += s.mcp_mwh;
+          sumMwh += s.mcp_mwh;
+          countSlots++;
+
+          if (!dayMin || s.mcp_mwh < dayMin.mcp_mwh) dayMin = s;
+          if (!dayMax || s.mcp_mwh > dayMax.mcp_mwh) dayMax = s;
+          if (!globalMinSlot || s.mcp_mwh < globalMinSlot.mcp_mwh) globalMinSlot = s;
+          if (!globalMaxSlot || s.mcp_mwh > globalMaxSlot.mcp_mwh) globalMaxSlot = s;
+        }
+
+        const dayAvg = slots.length > 0 ? daySum / slots.length : 0;
+        return {
+          date: dayObj.date,
+          negHours: negH,
+          zeroHours: zeroH,
+          minMwh: dayMin ? dayMin.mcp_mwh : 0,
+          maxMwh: dayMax ? dayMax.mcp_mwh : 0,
+          avgMwh: dayAvg
+        };
+      });
+
+      const monthlyAvgMwh = countSlots > 0 ? sumMwh / countSlots : 0;
+
+      document.getElementById('kpiNegativeHours').textContent = `${totalNegHours.toFixed(2)} ώρες`;
+      document.getElementById('kpiNegativeRange').textContent = negDaysCount > 0
+        ? `Εμφανίστηκαν σε ${negDaysCount} ημέρες`
+        : 'Καμία αρνητική ώρα τον μήνα';
+
+      document.getElementById('kpiZeroHours').textContent = `${totalZeroHours.toFixed(2)} ώρες`;
+      document.getElementById('kpiZeroRange').textContent = zeroDaysCount > 0
+        ? `Εμφανίστηκαν σε ${zeroDaysCount} ημέρες`
+        : 'Καμία μηδενική ώρα τον μήνα';
+
+      if (globalMinSlot && globalMaxSlot) {
+        document.getElementById('kpiMinMax').textContent = `${formatPrice(globalMinSlot.mcp_mwh)} / ${formatPrice(globalMaxSlot.mcp_mwh)}`;
+        document.getElementById('kpiMinMaxTimes').textContent = `Min: ${globalMinSlot.date.slice(5)} (${globalMinSlot.time}) | Max: ${globalMaxSlot.date.slice(5)} (${globalMaxSlot.time})`;
+      }
+      document.getElementById('kpiAvgPrice').textContent = formatPrice(monthlyAvgMwh);
+
+      // Alert summary banner for month
+      alertBanner.classList.remove('hidden');
+      const alertIcon = document.getElementById('alertIcon');
+      const alertTitle = document.getElementById('alertTitle');
+      const alertDesc = document.getElementById('alertDesc');
+
+      alertBanner.className = 'rounded-2xl p-4 sm:p-5 border border-sky-500/30 bg-gradient-to-r from-sky-950/60 via-indigo-950/30 to-slate-900/80 shadow-lg';
+      alertIcon.className = 'w-10 h-10 rounded-xl bg-sky-500/20 text-sky-300 flex items-center justify-center text-xl shrink-0';
+      alertIcon.textContent = '📊';
+      alertTitle.className = 'text-sm sm:text-base font-bold text-sky-200';
+      alertTitle.textContent = `ΣΥΝΟΨΗ ΜΗΝΑ (${state.month})`;
+      alertDesc.className = 'text-xs sm:text-sm text-slate-200 mt-0.5';
+      alertDesc.innerHTML = `Μέση τιμή μήνα: <strong class="text-emerald-300">${formatPrice(monthlyAvgMwh)}</strong> • Αρνητικές: <strong class="text-rose-300">${totalNegHours.toFixed(2)} ώρες</strong> • Μηδενικές: <strong class="text-amber-300">${totalZeroHours.toFixed(2)} ώρες</strong>.`;
+
+      renderMonthlyChart(daySummaries);
+      renderMonthlyTable(daySummaries);
+    }
+
+    function renderMonthlyChart(daySummaries) {
+      const ctx = document.getElementById('priceChart').getContext('2d');
+      const labels = daySummaries.map(d => d.date.slice(8, 10) + '/' + d.date.slice(5, 7));
+      const values = daySummaries.map(d => state.unit === 'kwh' ? Number((d.avgMwh / 1000).toFixed(4)) : Number(d.avgMwh.toFixed(2)));
+
+      const bgColors = daySummaries.map(d => {
+        if (d.negHours > 0) return 'rgba(244, 63, 94, 0.85)';
+        if (d.zeroHours > 0) return 'rgba(251, 191, 36, 0.85)';
+        return 'rgba(56, 189, 248, 0.85)';
+      });
+
+      if (state.chartInstance) state.chartInstance.destroy();
+
+      state.chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: state.unit === 'kwh' ? 'Μέση Τιμή (€/kWh)' : 'Μέση Τιμή (€/MWh)',
+            data: values,
+            backgroundColor: bgColors,
+            borderRadius: 5,
+            barPercentage: 0.7,
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: 'rgba(15, 23, 42, 0.95)',
+              titleColor: '#f8fafc',
+              bodyColor: '#e2e8f0',
+              borderColor: 'rgba(255,255,255,0.1)',
+              borderWidth: 1,
+              padding: 10,
+              callbacks: {
+                afterLabel: (ctx) => {
+                  const d = daySummaries[ctx.dataIndex];
+                  return [
+                    `Min: ${formatPrice(d.minMwh)} | Max: ${formatPrice(d.maxMwh)}`,
+                    `Αρνητικές: ${d.negHours.toFixed(2)}h | Μηδενικές: ${d.zeroHours.toFixed(2)}h`
+                  ];
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { color: '#94a3b8', font: { size: 11 } }
+            },
+            y: {
+              grid: { color: 'rgba(148, 163, 184, 0.1)' },
+              ticks: { color: '#94a3b8', font: { size: 11 } }
+            }
+          }
+        }
+      });
+    }
+
+    function renderMonthlyTable(daySummaries) {
+      tableRowCountBadge.textContent = `${daySummaries.length} ημέρες`;
+
+      document.getElementById('tableHead').innerHTML = `
+        <tr>
+          <th class="py-3.5 px-5 font-semibold">Ημερομηνία</th>
+          <th class="py-3.5 px-5 font-semibold">Μέση Τιμή</th>
+          <th class="py-3.5 px-5 font-semibold">Min / Max</th>
+          <th class="py-3.5 px-5 font-semibold">Αρνητικές / Μηδενικές</th>
+        </tr>
+      `;
+
+      const tbody = document.getElementById('priceTableBody');
+      tbody.innerHTML = daySummaries.map(d => {
+        const negBadge = d.negHours > 0
+          ? `<span class="text-rose-400 font-bold">${d.negHours.toFixed(2)}h αρν.</span>`
+          : `<span class="text-slate-500">0h</span>`;
+        const zeroBadge = d.zeroHours > 0
+          ? `<span class="text-amber-300 font-bold">${d.zeroHours.toFixed(2)}h μηδ.</span>`
+          : `<span class="text-slate-500">0h</span>`;
+
+        return `
+          <tr onclick="jumpToDay('${d.date}')" title="Κλικ για αναλυτική 15λεπτη εικόνα ημέρας" class="hover:bg-slate-800/50 cursor-pointer transition-colors">
+            <td class="py-3 px-5 mono-num text-sky-300 font-semibold underline decoration-sky-500/30">${d.date}</td>
+            <td class="py-3 px-5 mono-num text-emerald-400 font-bold">${formatPrice(d.avgMwh)}</td>
+            <td class="py-3 px-5 mono-num text-slate-300">${formatPrice(d.minMwh)} / ${formatPrice(d.maxMwh)}</td>
+            <td class="py-3 px-5 mono-num">${negBadge} • ${zeroBadge}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    window.jumpToDay = function(dateStr) {
+      state.viewMode = 'daily';
+      updateModeButtonsUI();
+      loadData(dateStr);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    // --- EVENT LISTENERS ---
+    btnViewDaily.addEventListener('click', () => {
+      if (state.viewMode === 'daily') return;
+      state.viewMode = 'daily';
+      updateModeButtonsUI();
+      loadData(state.date || getGreeceDateStr(0));
+    });
+
+    btnViewMonthly.addEventListener('click', () => {
+      if (state.viewMode === 'monthly') return;
+      state.viewMode = 'monthly';
+      updateModeButtonsUI();
+      const defaultMonth = (state.date || getGreeceDateStr(0)).slice(0, 7);
+      loadMonthlyData(state.month || defaultMonth);
+    });
+
+    btnToday.addEventListener('click', () => loadData(getGreeceDateStr(0)));
+    btnTomorrow.addEventListener('click', () => loadData(getGreeceDateStr(1)));
+    datePicker.addEventListener('change', (e) => { if (e.target.value) loadData(e.target.value); });
+    monthPicker.addEventListener('change', (e) => { if (e.target.value) loadMonthlyData(e.target.value); });
+
+    btnUnitToggle.addEventListener('click', () => {
+      state.unit = state.unit === 'kwh' ? 'mwh' : 'kwh';
       renderDashboard();
     });
 
-    filterPark.addEventListener("click", () => {
-      parkOnly = true;
-      filterPark.className = "px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md transition-all";
-      filterAll.className = "px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white transition-all";
+    btnParkHours.addEventListener('click', () => {
+      state.parkHoursOnly = true;
+      updateScopeButtonsUI();
       renderDashboard();
     });
 
-    filterAll.addEventListener("click", () => {
-      parkOnly = false;
-      filterAll.className = "px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md transition-all";
-      filterPark.className = "px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white transition-all";
+    btnAllHours.addEventListener('click', () => {
+      state.parkHoursOnly = false;
+      updateScopeButtonsUI();
       renderDashboard();
     });
 
-    onlyAlertsBtn.addEventListener("click", () => {
-      onlyZeroOrNeg = !onlyZeroOrNeg;
-      onlyAlertsBtn.textContent = onlyZeroOrNeg ? "Φίλτρο: Μόνο ≤ 0 €" : "Φίλτρο: Όλες οι ώρες";
-      onlyAlertsBtn.className = onlyZeroOrNeg
-        ? "text-xs font-semibold px-3.5 py-2 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 transition-all"
-        : "text-xs font-semibold px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition-all";
+    tableFilter.addEventListener('change', (e) => {
+      e.stopPropagation();
+      state.tableFilter = e.target.value;
       renderDashboard();
     });
 
-    loadPrices(todayStr);
+    tableFilter.addEventListener('click', (e) => e.stopPropagation());
+
+    // Accordion Toggle
+    tableAccordionHeader.addEventListener('click', () => {
+      state.isTableOpen = !state.isTableOpen;
+      updateAccordionUI();
+    });
+
+    tableAccordionHeader.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        state.isTableOpen = !state.isTableOpen;
+        updateAccordionUI();
+      }
+    });
+
+    // --- INIT ---
+    window.addEventListener('DOMContentLoaded', () => {
+      const hour = getGreeceHour();
+      const initialDate = hour >= 14 ? getGreeceDateStr(1) : getGreeceDateStr(0);
+      state.month = initialDate.slice(0, 7);
+      monthPicker.value = state.month;
+      updateModeButtonsUI();
+      updateScopeButtonsUI();
+      updateAccordionUI();
+      loadData(initialDate);
+    });
   </script>
 </body>
 </html>

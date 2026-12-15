@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EnEx DAM Monitor | Τιμές Επόμενης Ημέρας & Μηνιαία Στατιστικά (GR)</title>
+  <title>EnEx DAM Monitor | Τιμές Επόμενης Ημέρας (GR)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script>
     tailwind.config = {
       darkMode: 'class',
@@ -16,7 +16,7 @@
         extend: {
           fontFamily: {
             sans: ['Inter', 'sans-serif'],
-            mono: ['JetBrains Mono', 'monospace'],
+            mono: ['Inter', 'sans-serif'],
           },
         }
       }
@@ -24,6 +24,7 @@
   </script>
   <style>
     body {
+      font-family: 'Inter', sans-serif;
       background-color: #090d16;
       color: #f1f5f9;
       background-image:
@@ -38,7 +39,6 @@
       border: 1px solid rgba(255, 255, 255, 0.08);
     }
     .mono-num {
-      font-family: 'JetBrains Mono', monospace;
       font-variant-numeric: tabular-nums;
     }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -142,10 +142,10 @@
       </div>
     </div>
 
-    <!-- KPI CARDS (Δυναμικά για Ημερήσια ή Μηνιαία εικόνα) -->
+    <!-- KPI CARDS (Αρχικό Design χωρίς πλαϊνές γραμμές) -->
     <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <!-- Negative Hours -->
-      <div class="glass-card rounded-2xl p-5 border-l-4 border-l-rose-500 shadow-lg">
+      <div class="glass-card rounded-2xl p-5 shadow-lg">
         <div class="flex items-center justify-between">
           <span id="kpiNegLabel" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Αρνητικές Ώρες (&lt; 0)</span>
           <span class="w-8 h-8 rounded-lg bg-rose-500/15 text-rose-400 flex items-center justify-center text-sm">📉</span>
@@ -157,7 +157,7 @@
       </div>
 
       <!-- Zero Hours -->
-      <div class="glass-card rounded-2xl p-5 border-l-4 border-l-amber-400 shadow-lg">
+      <div class="glass-card rounded-2xl p-5 shadow-lg">
         <div class="flex items-center justify-between">
           <span id="kpiZeroLabel" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Μηδενικές Ώρες (= 0)</span>
           <span class="w-8 h-8 rounded-lg bg-amber-400/15 text-amber-300 flex items-center justify-center text-sm">⏸️</span>
@@ -169,7 +169,7 @@
       </div>
 
       <!-- Min / Max Price -->
-      <div class="glass-card rounded-2xl p-5 border-l-4 border-l-sky-500 shadow-lg">
+      <div class="glass-card rounded-2xl p-5 shadow-lg">
         <div class="flex items-center justify-between">
           <span id="kpiMinMaxLabel" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Ελάχιστη / Μέγιστη</span>
           <span class="w-8 h-8 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center text-sm">📊</span>
@@ -181,7 +181,7 @@
       </div>
 
       <!-- Average Price -->
-      <div class="glass-card rounded-2xl p-5 border-l-4 border-l-emerald-500 shadow-lg">
+      <div class="glass-card rounded-2xl p-5 shadow-lg">
         <div class="flex items-center justify-between">
           <span id="kpiAvgLabel" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Μέση Τιμή Διαστήματος</span>
           <span class="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center text-sm">💰</span>

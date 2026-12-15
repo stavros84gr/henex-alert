@@ -3,7 +3,7 @@ export async function onRequestGet(context) {
   const dateParam = url.searchParams.get("date");
   const monthParam = url.searchParams.get("month");
 
-  // Έλεγχος αν υπάρχει ήδη αποθηκευμένο στο Cloudflare Edge Cache (αποφεύγει το Rate Limit!)
+  // Έλεγχος αν υπάρχει ήδη αποθηκευμένο στο Cloudflare Edge Cache
   const cache = caches.default;
   const cacheKey = new Request(url.origin + url.pathname + url.search, { method: "GET" });
   const cachedRes = await cache.match(cacheKey);
@@ -63,17 +63,17 @@ export async function onRequestGet(context) {
         if (!dStr.startsWith(monthParam)) continue;
 
         const tStr = fmtTime.format(dt);
-        const hNum = parseInt(tStr.split(":")[0], 10);
+        const hourNum = parseInt(tStr.split(":")[0], 10);
 
         if (!daysMap.has(dStr)) daysMap.set(dStr, []);
         daysMap.get(dStr).push({
           timestamp: unixSeconds[i],
           date: dStr,
           time: tStr,
-          hour: hNum,
+          hour: hourNum,
           mcp_mwh: Number(p.toFixed(2)),
           mcp_kwh: Number((p / 1000).toFixed(5)),
-          is_park_hours: hNum >= 6 && hNum <= 20,
+          is_park_hours: hourNum >= 6 && hourNum <= 20,
         });
       }
 
@@ -147,7 +147,7 @@ export async function onRequestGet(context) {
           hour: hourNum,
           mcp_mwh: Number(priceMwh.toFixed(2)),
           mcp_kwh: Number((priceMwh / 1000).toFixed(5)),
-          is_park_hours: hNum >= 6 && hNum <= 20,
+          is_park_hours: hourNum >= 6 && hourNum <= 20,
         });
       }
     }

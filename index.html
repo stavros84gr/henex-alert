@@ -254,54 +254,14 @@
       document.getElementById("sourceLabel").innerHTML = `<span class="w-2 h-2 rounded-full bg-blue-400 animate-ping"></span><span>Ανάκτηση πραγματικών τιμών για ${dateStr}...</span>`;
       document.getElementById("demoBadge").classList.add("hidden");
 
-      const base = new Date(`${dateStr}T00:00:00Z`);
-      const prevDay = new Date(base.getTime() - 86400000).toISOString().split("T")[0];
-      const nextDay = new Date(base.getTime() + 86400000).toISOString().split("T")[0];
-      const apiUrl = `https://api.energy-charts.info/price?bzn=GR&start=${prevDay}T00:00Z&end=${nextDay}T23:59Z`;
-
       try {
-        const res = await fetch(apiUrl);
-        if (!res.ok) throw new Error(`API HTTP ${res.status}`);
+        const res = await fetch(`/api/prices?date=${dateStr}`);
+        if (!res.ok) throw new Error(`Server HTTP ${res.status}`);
         const data = await res.json();
 
-        const unixSeconds = data.unix_seconds || [];
-        const prices = data.price || [];
+        if (!data.ok) throw new Error(data.error || "API Error");
 
-        const formatterDate = new Intl.DateTimeFormat("en-CA", {
-          timeZone: "Europe/Athens",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-        });
-
-        const formatterTime = new Intl.DateTimeFormat("el-GR", {
-          timeZone: "Europe/Athens",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        });
-
-        const slots = [];
-        for (let i = 0; i < unixSeconds.length; i++) {
-          const priceMwh = prices[i];
-          if (priceMwh === null || priceMwh === undefined) continue;
-
-          const dt = new Date(unixSeconds[i] * 1000);
-          if (formatterDate.format(dt) === dateStr) {
-            const timeStr = formatterTime.format(dt);
-            const hourNum = parseInt(timeStr.split(":")[0], 10);
-            slots.push({
-              timestamp: unixSeconds[i],
-              time: timeStr,
-              hour: hourNum,
-              mcp_mwh: Number(priceMwh.toFixed(2)),
-              mcp_kwh: Number((priceMwh / 1000).toFixed(5)),
-              is_park_hours: hourNum >= 6 && hourNum <= 20,
-            });
-          }
-        }
-
-        if (slots.length === 0) {
+        if (!data.slots || data.slots.length === 0) {
           rawData = null;
           document.getElementById("sourceLabel").innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>Δεν υπάρχουν δημοσιευμένες τιμές για ${dateStr}</span>`;
           const banner = document.getElementById("alertBanner");
@@ -324,19 +284,7 @@
           return;
         }
 
-        let slotHours = 1.0;
-        if (slots.length >= 2) {
-          const diffSec = slots[1].timestamp - slots[0].timestamp;
-          if (diffSec > 0) slotHours = diffSec / 3600;
-        }
-
-        rawData = {
-          ok: true,
-          date: dateStr,
-          slot_hours: slotHours,
-          source: "ENTSO-E / Energy-Charts (GR DAM Live)",
-          slots,
-        };
+        rawData = data;
 
         document.getElementById("sourceLabel").innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>Ημερομηνία: ${rawData.date} | Πηγή: ${rawData.source}</span>`;
         document.getElementById("resolutionBadge").textContent = rawData.slot_hours === 0.25 ? "Ανάλυση: 15λεπτα (MTU)" : "Ανάλυση: Ωριαία";

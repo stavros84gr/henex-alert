@@ -255,7 +255,7 @@
       document.getElementById("demoBadge").classList.add("hidden");
 
       try {
-        const res = await fetch(`/api/prices?date=${dateStr}`);
+        const res = await fetch(`/api/prices?date=${dateStr}&_t=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) throw new Error(`Server HTTP ${res.status}`);
         const data = await res.json();
 

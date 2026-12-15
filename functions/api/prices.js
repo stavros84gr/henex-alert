@@ -3,6 +3,14 @@ export async function onRequestGet(context) {
   const dateParam = url.searchParams.get("date");
   const monthParam = url.searchParams.get("month");
 
+  // Έλεγχος αν υπάρχει ήδη αποθηκευμένο στο Cloudflare Edge Cache (αποφεύγει το Rate Limit!)
+  const cache = caches.default;
+  const cacheKey = new Request(url.origin + url.pathname + url.search, { method: "GET" });
+  const cachedRes = await cache.match(cacheKey);
+  if (cachedRes) {
+    return cachedRes;
+  }
+
   const nowGrStr = new Date().toLocaleString("en-CA", {
     timeZone: "Europe/Athens",
     year: "numeric",
@@ -41,7 +49,7 @@ export async function onRequestGet(context) {
         headers: { "User-Agent": "Mozilla/5.0", "Accept": "application/json" },
       });
 
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error(`API HTTP ${res.status}`);
       const data = await res.json();
       const unixSeconds = data.unix_seconds || [];
       const prices = data.price || [];
@@ -81,10 +89,20 @@ export async function onRequestGet(context) {
           return { date, slot_hours: slotHours, slots };
         });
 
-      return new Response(
+      const response = new Response(
         JSON.stringify({ ok: true, month: monthParam, source: "ENTSO-E / Energy-Charts (GR)", days }),
-        { headers: { "Content-Type": "application/json; charset=utf-8" } }
+        {
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": days.length > 0 ? "public, max-age=3600" : "public, max-age=60",
+          },
+        }
       );
+
+      if (days.length > 0) {
+        context.waitUntil(cache.put(cacheKey, response.clone()));
+      }
+      return response;
     } catch (err) {
       return new Response(
         JSON.stringify({ ok: false, month: monthParam, error: err.message, days: [] }),
@@ -94,7 +112,7 @@ export async function onRequestGet(context) {
   }
 
   // =========================================================================
-  // 2. ΗΜΕΡΗΣΙΑ ΤΙΜΗ (?date=YYYY-MM-DD) - Ακριβώς όπως δούλεψε!
+  // 2. ΗΜΕΡΗΣΙΑ ΤΙΜΗ (?date=YYYY-MM-DD)
   // =========================================================================
   const targetDate = dateParam || nowGrStr;
   const base = new Date(`${targetDate}T00:00:00Z`);
@@ -129,7 +147,7 @@ export async function onRequestGet(context) {
           hour: hourNum,
           mcp_mwh: Number(priceMwh.toFixed(2)),
           mcp_kwh: Number((priceMwh / 1000).toFixed(5)),
-          is_park_hours: hourNum >= 6 && hourNum <= 20,
+          is_park_hours: hNum >= 6 && hNum <= 20,
         });
       }
     }
@@ -140,7 +158,7 @@ export async function onRequestGet(context) {
       if (diffSec > 0) slotHours = diffSec / 3600;
     }
 
-    return new Response(
+    const outRes = new Response(
       JSON.stringify({
         ok: true,
         date: targetDate,
@@ -148,8 +166,18 @@ export async function onRequestGet(context) {
         source: "ENTSO-E / Energy-Charts (GR DAM Live)",
         slots,
       }),
-      { headers: { "Content-Type": "application/json; charset=utf-8" } }
+      {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": slots.length > 0 ? "public, max-age=3600" : "public, max-age=60",
+        },
+      }
     );
+
+    if (slots.length > 0) {
+      context.waitUntil(cache.put(cacheKey, outRes.clone()));
+    }
+    return outRes;
   } catch (err) {
     return new Response(
       JSON.stringify({ ok: false, date: targetDate, error: err.message, slots: [] }),

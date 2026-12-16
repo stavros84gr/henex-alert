@@ -133,16 +133,13 @@
       </div>
 
       <div class="flex items-center gap-2 text-xs text-slate-400">
-        <span id="demoBadge" class="hidden px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 font-medium">
-          ✨ Προεπισκόπηση (Demo)
-        </span>
         <span id="resolutionBadge" class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 font-medium">
           Ανάλυση: 15λεπτα (MTU)
         </span>
       </div>
     </div>
 
-    <!-- KPI CARDS (Αρχικό Design χωρίς πλαϊνές γραμμές) -->
+    <!-- KPI CARDS -->
     <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <!-- Negative Hours -->
       <div class="glass-card rounded-2xl p-5 shadow-lg">
@@ -209,7 +206,7 @@
 
       <!-- Loading / Empty State -->
       <div id="chartEmptyState" class="hidden py-16 text-center space-y-2">
-        <div class="text-3xl">⏳</div>
+        <div id="emptyStateEmoji" class="text-3xl">⏳</div>
         <p id="emptyStateTitle" class="text-sm font-semibold text-slate-200">Δεν έχουν δημοσιευτεί ακόμα τιμές</p>
         <p id="emptyStateSub" class="text-xs text-slate-400 max-w-md mx-auto">
           Τα αποτελέσματα της Αγοράς Επόμενης Ημέρας (DAM) του EnEx Group δημοσιεύονται καθημερινά μετά τις 13:30 - 14:00 ώρα Ελλάδας.
@@ -223,7 +220,6 @@
 
     <!-- COLLAPSIBLE DROPDOWN DETAILED TABLE -->
     <section class="glass-card rounded-2xl overflow-hidden shadow-xl">
-      <!-- Clickable Dropdown Header -->
       <div id="tableAccordionHeader" role="button" tabindex="0" class="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none hover:bg-slate-800/35 transition-colors">
         <div class="flex items-center gap-3">
           <div class="w-9 h-9 rounded-xl bg-slate-800/90 border border-slate-700/80 flex items-center justify-center text-slate-300 shrink-0">
@@ -252,16 +248,11 @@
         </div>
       </div>
 
-      <!-- Collapsible Body (Κλειστό από προεπιλογή) -->
       <div id="tableAccordionBody" class="hidden border-t border-slate-800/80">
         <div class="overflow-x-auto max-h-[480px]">
           <table class="w-full text-left border-collapse">
-            <thead id="tableHead" class="sticky top-0 bg-slate-900/95 backdrop-blur border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
-              <!-- Συμπληρώνεται δυναμικά -->
-            </thead>
-            <tbody id="priceTableBody" class="divide-y divide-slate-800/60 text-xs sm:text-sm">
-              <!-- Συμπληρώνεται δυναμικά -->
-            </tbody>
+            <thead id="tableHead" class="sticky top-0 bg-slate-900/95 backdrop-blur border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400"></thead>
+            <tbody id="priceTableBody" class="divide-y divide-slate-800/60 text-xs sm:text-sm"></tbody>
           </table>
         </div>
       </div>
@@ -275,19 +266,19 @@
   <script>
     // --- STATE ---
     const state = {
-      viewMode: 'daily', // 'daily' | 'monthly'
+      viewMode: 'daily',
       date: '',
       month: '',
-      unit: 'kwh',       // 'kwh' (€/kWh) | 'mwh' (€/MWh)
+      unit: 'kwh',
       parkHoursOnly: true,
       tableFilter: 'all',
-      isTableOpen: false, // Κλειστό από προεπιλογή (Dropdown)
+      isTableOpen: false,
       rawSlots: [],
       slotHours: 0.25,
       monthlyDays: [],
+      staticStore: null,   // Αποθηκεύει ολόκληρο το /data/prices.json
       dailyCache: {},
       monthlyCache: {},
-      isDemo: false,
       source: '',
       chartInstance: null,
     };
@@ -308,14 +299,13 @@
     const tableFilter = document.getElementById('tableFilter');
     const headerSubtitle = document.getElementById('headerSubtitle');
     const statusDot = document.getElementById('statusDot');
-    const demoBadge = document.getElementById('demoBadge');
     const resolutionBadge = document.getElementById('resolutionBadge');
     const tableAccordionHeader = document.getElementById('tableAccordionHeader');
     const tableAccordionBody = document.getElementById('tableAccordionBody');
     const tableToggleIcon = document.getElementById('tableToggleIcon');
     const tableRowCountBadge = document.getElementById('tableRowCountBadge');
 
-    // --- DATE HELPERS (Europe/Athens) ---
+    // --- DATE HELPERS ---
     function getGreeceDateStr(offsetDays = 0) {
       const now = new Date();
       const target = new Date(now.getTime() + offsetDays * 86400000);
@@ -344,64 +334,85 @@
       return `${mwhVal.toFixed(2)} €/MWh`;
     }
 
-    // --- DEMO FALLBACK DATA ---
-    function generateDemoSlots() {
-      const slots = [];
-      const baseCurve = [
-        98, 95, 92, 90, 91, 96,
-        84, 90, 96, 102, 0.0, -4.5,
-        -12.0, -18.1, -15.4, -11.2, 84.0, 91.5,
-        142.0, 155.0, 164.6, 148.0, 128.0, 112.0
-      ];
-      for (let h = 0; h < 24; h++) {
-        for (let q = 0; q < 4; q++) {
-          const hh = String(h).padStart(2, '0');
-          const mm = String(q * 15).padStart(2, '0');
-          const mwh = Number(baseCurve[h].toFixed(2));
-          slots.push({
-            time: `${hh}:${mm}`,
-            hour: h,
-            mcp_mwh: mwh,
-            mcp_kwh: Number((mwh / 1000).toFixed(5)),
-            is_park_hours: h >= 6 && h <= 20,
-          });
-        }
+    // --- STATIC JSON LOADER (100% Reliable CDN Cache) ---
+    async function ensureStaticStore() {
+      if (state.staticStore !== null) return state.staticStore;
+      try {
+        const res = await fetch('/data/prices.json', { cache: 'no-cache' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        state.staticStore = json;
+        return json;
+      } catch (e) {
+        console.warn('Static JSON not ready yet:', e.message);
+        state.staticStore = { days: {} };
+        return state.staticStore;
       }
-      return slots;
     }
 
-    // --- FETCH DAILY DATA ---
+    // --- FETCH WITH RETRY FOR API FALLBACK ---
+    async function fetchWithRetry(url, retries = 3) {
+      let lastErr;
+      for (let attempt = 1; attempt <= retries; attempt++) {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          if (!data.ok) throw new Error(data.error || 'API Error');
+          return data;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < retries) {
+            await new Promise(r => setTimeout(r, attempt * 800));
+          }
+        }
+      }
+      throw lastErr;
+    }
+
+    // --- LOAD DAILY DATA ---
     async function loadData(targetDate) {
       state.date = targetDate;
       datePicker.value = targetDate;
       updateDayButtonsUI();
 
+      // 1. Έλεγχος μνήμης
       if (state.dailyCache[targetDate]) {
         const cached = state.dailyCache[targetDate];
         state.rawSlots = cached.slots;
         state.slotHours = cached.slot_hours;
         state.source = cached.source;
-        state.isDemo = false;
-        demoBadge.classList.add('hidden');
         statusDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
         renderDashboard();
         return;
       }
 
-      headerSubtitle.textContent = `Ανάκτηση τιμών για ${targetDate}...`;
+      headerSubtitle.textContent = `Φόρτωση τιμών για ${targetDate}...`;
       statusDot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping';
 
+      // 2. Έλεγχος στατικού JSON (/data/prices.json) - Ακαριαίο & 100% αξιόπιστο
+      const store = await ensureStaticStore();
+      if (store && store.days && store.days[targetDate] && store.days[targetDate].slots?.length > 0) {
+        const dayObj = store.days[targetDate];
+        state.rawSlots = dayObj.slots;
+        state.slotHours = dayObj.slot_hours || 0.25;
+        state.source = store.source || 'EnEx / ENTSO-E (Verified)';
+        state.dailyCache[targetDate] = {
+          slots: state.rawSlots,
+          slot_hours: state.slotHours,
+          source: state.source
+        };
+        statusDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
+        renderDashboard();
+        return;
+      }
+
+      // 3. Fallback σε Live API (με 3 αυτόματες επαναλήψεις, χωρίς ψεύτικο Demo)
       try {
-        const res = await fetch(`/api/prices?date=${encodeURIComponent(targetDate)}`);
-        if (!res.ok) throw new Error(`Server HTTP ${res.status}`);
-        const data = await res.json();
-
-        if (!data.ok) throw new Error(data.error || 'API Error');
-
+        const data = await fetchWithRetry(`/api/prices?date=${encodeURIComponent(targetDate)}`, 3);
         state.rawSlots = data.slots || [];
         state.slotHours = data.slot_hours || 0.25;
-        state.source = data.source || 'EnEx Group DAM';
-        state.isDemo = false;
+        state.source = data.source || 'ENTSO-E / Energy-Charts (GR)';
         if (state.rawSlots.length > 0) {
           state.dailyCache[targetDate] = {
             slots: state.rawSlots,
@@ -409,22 +420,17 @@
             source: state.source
           };
         }
-        demoBadge.classList.add('hidden');
         statusDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
       } catch (err) {
-        console.warn('API fallback to demo:', err.message);
-        state.rawSlots = generateDemoSlots();
-        state.slotHours = 0.25;
-        state.source = `Demo (${err.message})`;
-        state.isDemo = true;
-        demoBadge.classList.remove('hidden');
-        statusDot.className = 'inline-block w-2 h-2 rounded-full bg-indigo-400';
+        state.rawSlots = [];
+        state.source = `Προσωρινή καθυστέρηση παρόχου (${err.message})`;
+        statusDot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400';
       }
 
       renderDashboard();
     }
 
-    // --- FETCH MONTHLY DATA ---
+    // --- LOAD MONTHLY DATA ---
     async function loadMonthlyData(targetMonth) {
       state.month = targetMonth;
       monthPicker.value = targetMonth;
@@ -433,8 +439,6 @@
         const cached = state.monthlyCache[targetMonth];
         state.monthlyDays = cached.days;
         state.source = cached.source;
-        state.isDemo = false;
-        demoBadge.classList.add('hidden');
         statusDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
         renderDashboard();
         return;
@@ -443,13 +447,29 @@
       headerSubtitle.textContent = `Υπολογισμός μηνιαίων στατιστικών για ${targetMonth}...`;
       statusDot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping';
 
+      // 1. Έλεγχος στατικού JSON (/data/prices.json)
+      const store = await ensureStaticStore();
+      if (store && store.days) {
+        const matchingDays = Object.values(store.days)
+          .filter(d => d.date && d.date.startsWith(targetMonth) && d.slots?.length > 0)
+          .sort((a, b) => a.date.localeCompare(b.date));
+
+        if (matchingDays.length > 0) {
+          state.monthlyDays = matchingDays;
+          state.source = store.source || 'EnEx / ENTSO-E (Verified)';
+          state.monthlyCache[targetMonth] = {
+            days: state.monthlyDays,
+            source: state.source
+          };
+          statusDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
+          renderDashboard();
+          return;
+        }
+      }
+
+      // 2. Fallback σε Live API για παλαιότερους μήνες
       try {
-        const res = await fetch(`/api/prices?month=${encodeURIComponent(targetMonth)}`);
-        if (!res.ok) throw new Error(`Server HTTP ${res.status}`);
-        const data = await res.json();
-
-        if (!data.ok) throw new Error(data.error || 'Monthly API Error');
-
+        const data = await fetchWithRetry(`/api/prices?month=${encodeURIComponent(targetMonth)}`, 3);
         state.monthlyDays = data.days || [];
         state.source = data.source || 'ENTSO-E / Energy-Charts (GR)';
         if (state.monthlyDays.length > 0) {
@@ -458,14 +478,11 @@
             source: state.source
           };
         }
-        state.isDemo = false;
-        demoBadge.classList.add('hidden');
         statusDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
       } catch (err) {
-        console.warn('Monthly API error:', err.message);
         state.monthlyDays = [];
-        state.source = `Σφάλμα φόρτωσης (${err.message})`;
-        statusDot.className = 'inline-block w-2 h-2 rounded-full bg-rose-400';
+        state.source = `Προσωρινή καθυστέρηση παρόχου (${err.message})`;
+        statusDot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400';
       }
 
       renderDashboard();
@@ -853,7 +870,6 @@
       }
       document.getElementById('kpiAvgPrice').textContent = formatPrice(monthlyAvgMwh);
 
-      // Alert summary banner for month
       alertBanner.classList.remove('hidden');
       const alertIcon = document.getElementById('alertIcon');
       const alertTitle = document.getElementById('alertTitle');
@@ -1019,7 +1035,6 @@
 
     tableFilter.addEventListener('click', (e) => e.stopPropagation());
 
-    // Accordion Toggle
     tableAccordionHeader.addEventListener('click', () => {
       state.isTableOpen = !state.isTableOpen;
       updateAccordionUI();

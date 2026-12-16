@@ -277,6 +277,7 @@
       slotHours: 0.25,
       monthlyDays: [],
       staticStore: null,   // Αποθηκεύει ολόκληρο το /data/prices.json
+      updatedAt: '',       // Τελευταία ενημέρωση από JSON
       dailyCache: {},
       monthlyCache: {},
       source: '',
@@ -334,6 +335,30 @@
       return `${mwhVal.toFixed(2)} €/MWh`;
     }
 
+    function formatDisplayDate(isoDate) {
+      if (!isoDate || !isoDate.includes('-')) return isoDate || '--';
+      const [y, m, d] = isoDate.split('-');
+      return `${d}/${m}/${y}`;
+    }
+
+    function formatDisplayMonth(isoMonth) {
+      if (!isoMonth || !isoMonth.includes('-')) return isoMonth || '--';
+      const [y, m] = isoMonth.split('-');
+      return `${m}/${y}`;
+    }
+
+    function formatUpdatedAt(rawUpdated) {
+      if (!rawUpdated) return '';
+      // Μετατρέπει "2026-12-16 10:15:00 EET" -> "16/12 10:15"
+      const parts = rawUpdated.split(' ');
+      if (parts.length >= 2 && parts[0].includes('-')) {
+        const [, m, d] = parts[0].split('-');
+        const hm = parts[1].slice(0, 5);
+        return ` | Ενημέρωση: ${d}/${m} ${hm}`;
+      }
+      return ` | Ενημέρωση: ${rawUpdated}`;
+    }
+
     // --- STATIC JSON LOADER (100% Reliable CDN Cache) ---
     async function ensureStaticStore() {
       if (state.staticStore !== null) return state.staticStore;
@@ -342,6 +367,7 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         state.staticStore = json;
+        state.updatedAt = json.updated_at || '';
         return json;
       } catch (e) {
         console.warn('Static JSON not ready yet:', e.message);
@@ -376,7 +402,6 @@
       datePicker.value = targetDate;
       updateDayButtonsUI();
 
-      // 1. Έλεγχος μνήμης
       if (state.dailyCache[targetDate]) {
         const cached = state.dailyCache[targetDate];
         state.rawSlots = cached.slots;
@@ -387,7 +412,7 @@
         return;
       }
 
-      headerSubtitle.textContent = `Φόρτωση τιμών για ${targetDate}...`;
+      headerSubtitle.textContent = `Φόρτωση τιμών για ${formatDisplayDate(targetDate)}...`;
       statusDot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping';
 
       // 2. Έλεγχος στατικού JSON (/data/prices.json) - Ακαριαίο & 100% αξιόπιστο
@@ -397,6 +422,7 @@
         state.rawSlots = dayObj.slots;
         state.slotHours = dayObj.slot_hours || 0.25;
         state.source = store.source || 'EnEx / ENTSO-E (Verified)';
+        state.updatedAt = store.updated_at || state.updatedAt;
         state.dailyCache[targetDate] = {
           slots: state.rawSlots,
           slot_hours: state.slotHours,
@@ -407,7 +433,6 @@
         return;
       }
 
-      // 3. Fallback σε Live API (με 3 αυτόματες επαναλήψεις, χωρίς ψεύτικο Demo)
       try {
         const data = await fetchWithRetry(`/api/prices?date=${encodeURIComponent(targetDate)}`, 3);
         state.rawSlots = data.slots || [];
@@ -444,7 +469,7 @@
         return;
       }
 
-      headerSubtitle.textContent = `Υπολογισμός μηνιαίων στατιστικών για ${targetMonth}...`;
+      headerSubtitle.textContent = `Υπολογισμός μηνιαίων στατιστικών για ${formatDisplayMonth(targetMonth)}...`;
       statusDot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping';
 
       // 1. Έλεγχος στατικού JSON (/data/prices.json)
@@ -457,6 +482,7 @@
         if (matchingDays.length > 0) {
           state.monthlyDays = matchingDays;
           state.source = store.source || 'EnEx / ENTSO-E (Verified)';
+          state.updatedAt = store.updated_at || state.updatedAt;
           state.monthlyCache[targetMonth] = {
             days: state.monthlyDays,
             source: state.source
@@ -467,7 +493,6 @@
         }
       }
 
-      // 2. Fallback σε Live API για παλαιότερους μήνες
       try {
         const data = await fetchWithRetry(`/api/prices?month=${encodeURIComponent(targetMonth)}`, 3);
         state.monthlyDays = data.days || [];
@@ -556,7 +581,9 @@
 
     // --- RENDER DAILY DASHBOARD ---
     function renderDailyDashboard() {
-      headerSubtitle.textContent = `Ημερομηνία: ${state.date} | Πηγή: ${state.source}`;
+      const displayDate = formatDisplayDate(state.date);
+      const updatedSuffix = formatUpdatedAt(state.updatedAt);
+      headerSubtitle.textContent = `Ημερομηνία: ${displayDate} | Πηγή: ${state.source}${updatedSuffix}`;
       resolutionBadge.textContent = state.slotHours === 0.25 ? 'Ανάλυση: 15λεπτα (MTU)' : 'Ανάλυση: Ωριαία (60λεπτα)';
 
       document.getElementById('kpiNegLabel').textContent = 'Αρνητικές Ώρες (< 0)';
@@ -581,7 +608,7 @@
       if (!slots || slots.length === 0) {
         chartContainer.classList.add('hidden');
         chartEmptyState.classList.remove('hidden');
-        document.getElementById('emptyStateTitle').textContent = `Δεν έχουν δημοσιευτεί ακόμα τιμές για ${state.date}`;
+        document.getElementById('emptyStateTitle').textContent = `Δεν έχουν δημοσιευτεί ακόμα τιμές για ${displayDate}`;
         alertBanner.classList.add('hidden');
 
         document.getElementById('kpiNegativeHours').textContent = '0.00 ώρες';
@@ -637,7 +664,7 @@
         alertIcon.className = 'w-10 h-10 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center text-xl shrink-0';
         alertIcon.textContent = '🚨';
         alertTitle.className = 'text-sm sm:text-base font-bold text-rose-200';
-        alertTitle.textContent = `ΠΡΟΣΟΧΗ Φ/Β (${state.date})`;
+        alertTitle.textContent = `ΠΡΟΣΟΧΗ Φ/Β (${displayDate})`;
 
         const parts = [];
         if (negHours > 0) parts.push(`<strong class="text-rose-300">${negHours.toFixed(2)} ώρες αρνητικές</strong> (${negSlots[0].time} - ${negSlots[negSlots.length - 1].time})`);
@@ -649,7 +676,7 @@
         alertIcon.className = 'w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xl shrink-0';
         alertIcon.textContent = '✅';
         alertTitle.className = 'text-sm sm:text-base font-bold text-emerald-200';
-        alertTitle.textContent = `ΚΑΝΟΝΙΚΗ ΛΕΙΤΟΥΡΓΙΑ (${state.date})`;
+        alertTitle.textContent = `ΚΑΝΟΝΙΚΗ ΛΕΙΤΟΥΡΓΙΑ (${displayDate})`;
         alertDesc.className = 'text-xs sm:text-sm text-slate-300 mt-0.5';
         alertDesc.textContent = 'Καμία αρνητική και καμία μηδενική τιμή στο επιλεγμένο διάστημα.';
       }
@@ -772,7 +799,9 @@
 
     // --- RENDER MONTHLY DASHBOARD ---
     function renderMonthlyDashboard() {
-      headerSubtitle.textContent = `Μηνιαία Σύνοψη: ${state.month} | Πηγή: ${state.source}`;
+      const displayMonth = formatDisplayMonth(state.month);
+      const updatedSuffix = formatUpdatedAt(state.updatedAt);
+      headerSubtitle.textContent = `Μηνιαία Σύνοψη: ${displayMonth} | Πηγή: ${state.source}${updatedSuffix}`;
       resolutionBadge.textContent = `Ημέρες με δεδομένα: ${state.monthlyDays.length}`;
 
       document.getElementById('kpiNegLabel').textContent = 'Σύνολο Αρνητικών Ωρών Μήνα';
@@ -781,10 +810,10 @@
       document.getElementById('kpiAvgLabel').textContent = 'Μέση Τιμή Μήνα';
       document.getElementById('kpiAvgSub').textContent = state.parkHoursOnly ? 'Μέσος όρος ωρών πάρκου (06:00-20:59)' : 'Μέσος όρος 24ώρου μήνα';
 
-      document.getElementById('chartTitle').textContent = `Μηνιαία Εξέλιξη Μέσης Τιμής (${state.month})`;
+      document.getElementById('chartTitle').textContent = `Μηνιαία Εξέλιξη Μέσης Τιμής (${displayMonth})`;
       document.getElementById('chartSubtitle').textContent = 'Μέση ημερήσια τιμή εκκαθάρισης ανά ημέρα του μήνα';
       document.getElementById('chartLegend').classList.add('hidden');
-      document.getElementById('tableTitle').textContent = `Αναλυτικός Πίνακας Ημερών (${state.month})`;
+      document.getElementById('tableTitle').textContent = `Αναλυτικός Πίνακας Ημερών (${displayMonth})`;
 
       const chartContainer = document.getElementById('chartContainer');
       const chartEmptyState = document.getElementById('chartEmptyState');
@@ -793,7 +822,7 @@
       if (!state.monthlyDays || state.monthlyDays.length === 0) {
         chartContainer.classList.add('hidden');
         chartEmptyState.classList.remove('hidden');
-        document.getElementById('emptyStateTitle').textContent = `Δεν βρέθηκαν δεδομένα για τον μήνα ${state.month}`;
+        document.getElementById('emptyStateTitle').textContent = `Δεν βρέθηκαν δεδομένα για τον μήνα ${displayMonth}`;
         alertBanner.classList.add('hidden');
         tableRowCountBadge.textContent = '0 ημέρες';
         return;
@@ -879,7 +908,7 @@
       alertIcon.className = 'w-10 h-10 rounded-xl bg-sky-500/20 text-sky-300 flex items-center justify-center text-xl shrink-0';
       alertIcon.textContent = '📊';
       alertTitle.className = 'text-sm sm:text-base font-bold text-sky-200';
-      alertTitle.textContent = `ΣΥΝΟΨΗ ΜΗΝΑ (${state.month})`;
+      alertTitle.textContent = `ΣΥΝΟΨΗ ΜΗΝΑ (${displayMonth})`;
       alertDesc.className = 'text-xs sm:text-sm text-slate-200 mt-0.5';
       alertDesc.innerHTML = `Μέση τιμή μήνα: <strong class="text-emerald-300">${formatPrice(monthlyAvgMwh)}</strong> • Αρνητικές: <strong class="text-rose-300">${totalNegHours.toFixed(2)} ώρες</strong> • Μηδενικές: <strong class="text-amber-300">${totalZeroHours.toFixed(2)} ώρες</strong>.`;
 
@@ -973,7 +1002,7 @@
 
         return `
           <tr onclick="jumpToDay('${d.date}')" title="Κλικ για αναλυτική 15λεπτη εικόνα ημέρας" class="hover:bg-slate-800/50 cursor-pointer transition-colors">
-            <td class="py-3 px-5 mono-num text-sky-300 font-semibold underline decoration-sky-500/30">${d.date}</td>
+            <td class="py-3 px-5 mono-num text-sky-300 font-semibold underline decoration-sky-500/30">${formatDisplayDate(d.date)}</td>
             <td class="py-3 px-5 mono-num text-emerald-400 font-bold">${formatPrice(d.avgMwh)}</td>
             <td class="py-3 px-5 mono-num text-slate-300">${formatPrice(d.minMwh)} / ${formatPrice(d.maxMwh)}</td>
             <td class="py-3 px-5 mono-num">${negBadge} • ${zeroBadge}</td>

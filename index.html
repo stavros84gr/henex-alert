@@ -364,7 +364,7 @@
     async function ensureStaticStore() {
       if (state.staticStore !== null) return state.staticStore;
       try {
-        const res = await fetch('/data/prices.json', { cache: 'no-cache' });
+        const res = await fetch(`/data/prices.json?v=${Math.floor(Date.now() / 60000)}`, { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         state.staticStore = json;
@@ -375,6 +375,60 @@
         state.staticStore = { days: {} };
         return state.staticStore;
       }
+    }
+
+    // --- DIRECT BROWSER FETCH FALLBACK ---
+    async function fetchDirectFromEnergyCharts(targetDate) {
+      const base = new Date(`${targetDate}T00:00:00Z`);
+      const prevDay = new Date(base.getTime() - 86400000).toISOString().split('T')[0];
+      const nextDay = new Date(base.getTime() + 86400000).toISOString().split('T')[0];
+      const url = `https://api.energy-charts.info/price?bzn=GR&start=${prevDay}T00:00Z&end=${nextDay}T23:59Z`;
+
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Direct HTTP ${res.status}`);
+      const data = await res.json();
+      const unixSeconds = data.unix_seconds || [];
+      const prices = data.price || [];
+
+      const fmtDate = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Athens',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+      const fmtTime = new Intl.DateTimeFormat('el-GR', {
+        timeZone: 'Europe/Athens',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+
+      const slots = [];
+      for (let i = 0; i < unixSeconds.length; i++) {
+        const p = prices[i];
+        if (p === null || p === undefined) continue;
+        const dt = new Date(unixSeconds[i] * 1000);
+        if (fmtDate.format(dt) === targetDate) {
+          const tStr = fmtTime.format(dt);
+          const hNum = parseInt(tStr.split(':')[0], 10);
+          slots.push({
+            timestamp: unixSeconds[i],
+            time: tStr,
+            hour: hNum,
+            mcp_mwh: Number(p.toFixed(2)),
+            mcp_kwh: Number((p / 1000).toFixed(5)),
+            is_park_hours: hNum >= 6 && hNum <= 20,
+          });
+        }
+      }
+
+      let slotHours = 1.0;
+      if (slots.length >= 2) {
+        const diff = slots[1].timestamp - slots[0].timestamp;
+        if (diff > 0) slotHours = diff / 3600;
+      }
+
+      return { ok: true, date: targetDate, slot_hours: slotHours, source: 'ENTSO-E / Energy-Charts (Direct Live)', slots };
     }
 
     // --- FETCH WITH RETRY FOR API FALLBACK ---
@@ -390,7 +444,7 @@
         } catch (err) {
           lastErr = err;
           if (attempt < retries) {
-            await new Promise(r => setTimeout(r, attempt * 800));
+            await new Promise(r => setTimeout(r, attempt * 700));
           }
         }
       }
@@ -403,7 +457,7 @@
       datePicker.value = targetDate;
       updateDayButtonsUI();
 
-      if (state.dailyCache[targetDate]) {
+      if (state.dailyCache[targetDate] && state.dailyCache[targetDate].slots.length > 0) {
         const cached = state.dailyCache[targetDate];
         state.rawSlots = cached.slots;
         state.slotHours = cached.slot_hours;
@@ -416,6 +470,7 @@
       headerSubtitle.textContent = `Φόρτωση τιμών για ${formatDisplayDate(targetDate)}...`;
       statusDot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping';
 
+      // 1. Έλεγχος στο static JSON
       const store = await ensureStaticStore();
       if (store && store.days && store.days[targetDate] && store.days[targetDate].slots?.length > 0) {
         const dayObj = store.days[targetDate];
@@ -433,11 +488,30 @@
         return;
       }
 
+      // 2. Αν δεν υπάρχει ακόμα στο JSON (π.χ. φρέσκες αυριανές τιμές), ρωτάμε το Cloudflare API
       try {
-        const data = await fetchWithRetry(`/api/prices?date=${encodeURIComponent(targetDate)}`, 3);
-        state.rawSlots = data.slots || [];
-        state.slotHours = data.slot_hours || 0.25;
-        state.source = data.source || 'ENTSO-E / Energy-Charts (GR)';
+        const data = await fetchWithRetry(`/api/prices?date=${encodeURIComponent(targetDate)}`, 2);
+        if (data.slots && data.slots.length > 0) {
+          state.rawSlots = data.slots;
+          state.slotHours = data.slot_hours || 0.25;
+          state.source = data.source || 'ENTSO-E / Energy-Charts (GR Live)';
+          state.dailyCache[targetDate] = {
+            slots: state.rawSlots,
+            slot_hours: state.slotHours,
+            source: state.source
+          };
+          statusDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
+          renderDashboard();
+          return;
+        }
+      } catch (_) {}
+
+      // 3. 3η εφεδρεία: Απευθείας από τον browser σου (αν το Cloudflare IP έφαγε rate limit)
+      try {
+        const directData = await fetchDirectFromEnergyCharts(targetDate);
+        state.rawSlots = directData.slots || [];
+        state.slotHours = directData.slot_hours || 0.25;
+        state.source = directData.source;
         if (state.rawSlots.length > 0) {
           state.dailyCache[targetDate] = {
             slots: state.rawSlots,
@@ -448,7 +522,7 @@
         statusDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
       } catch (err) {
         state.rawSlots = [];
-        state.source = `Προσωρινή καθυστέρηση παρόχου (${err.message})`;
+        state.source = `Αναμονή δεδομένων (${err.message})`;
         statusDot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400';
       }
 

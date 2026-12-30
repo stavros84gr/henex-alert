@@ -19,7 +19,7 @@ PARK_START_HOUR = 6
 PARK_END_HOUR   = 20
 
 RETRY_EVERY_SEC = 10 * 60
-CUTOFF_TIME_GR  = dt.time(23, 59)
+CUTOFF_TIME_GR  = dt.time(20, 0)
 
 RSS_URL         = "https://www.enexgroup.gr/el/web/guest/markets-publications-el-day-ahead-market/-/asset_publisher/6eBaUXF5VIb7/rss"
 LEGACY_BASE_URL = "https://www.enexgroup.gr/documents/20126/200106/{d}_EL-DAM_Results_EN_v{ver:02d}.xlsx"
@@ -119,58 +119,63 @@ def process_enex_xlsx(xlsx_bytes: bytes, delivery_date: dt.date) -> pd.DataFrame
 
 
 def fetch_backup_api(delivery_date: dt.date) -> pd.DataFrame | None:
-    """Backup πηγή: ENTSO-E / Energy-Charts API για τη ζώνη GR."""
+    """Backup πηγή: ENTSO-E / Energy-Charts API για τη ζώνη GR με retries και μεγαλύτερο timeout."""
     date_str = delivery_date.strftime("%Y-%m-%d")
     params = {
         "bzn": "GR",
-        "start": f"{date_str}T00:00+02:00",
-        "end": f"{date_str}T23:59+02:00",
+        "start": f"{date_str}T00:00Z",
+        "end": f"{date_str}T23:59Z",
     }
-    try:
-        print(f"[DEBUG] Fetching Backup API for {date_str}...", flush=True)
-        r = requests.get(BACKUP_API_URL, params=params, headers=HEADERS, timeout=30)
-        print(f"[DEBUG] Backup API status: {r.status_code}", flush=True)
-        if r.status_code != 200:
-            return None
 
-        data = r.json()
-        unix_seconds = data.get("unix_seconds") or []
-        prices = data.get("price") or []
-
-        if not unix_seconds or not prices:
-            return None
-
-        rows = []
-        for ts, price in zip(unix_seconds, prices):
-            if price is None:
+    for attempt in range(1, 4):
+        try:
+            print(f"[DEBUG] Fetching Backup API for {date_str} (attempt {attempt}/3)...", flush=True)
+            r = requests.get(BACKUP_API_URL, params=params, headers=HEADERS, timeout=(15, 60))
+            print(f"[DEBUG] Backup API status: {r.status_code}", flush=True)
+            if r.status_code != 200:
+                time.sleep(10)
                 continue
-            dt_athens = dt.datetime.fromtimestamp(ts, tz=TZ_GR)
-            if dt_athens.date() == delivery_date:
-                rows.append({
-                    "ATHENS_TIME": dt_athens.replace(tzinfo=None),
-                    "MCP": float(price),
-                })
 
-        if not rows:
-            return None
+            data = r.json()
+            unix_seconds = data.get("unix_seconds") or []
+            prices = data.get("price") or []
 
-        df = pd.DataFrame(rows).sort_values("ATHENS_TIME").reset_index(drop=True)
+            if not unix_seconds or not prices:
+                return None
 
-        # Αυτόματος υπολογισμός διάρκειας κάθε slot (0.25h για 15λεπτο ή 1.0h για ωριαίο)
-        if len(df) >= 2:
-            diff_mins = (df["ATHENS_TIME"].iloc[1] - df["ATHENS_TIME"].iloc[0]).total_seconds() / 60.0
-            slot_hours = diff_mins / 60.0 if diff_mins > 0 else 1.0
-        else:
-            slot_hours = 1.0
+            rows = []
+            for ts, price in zip(unix_seconds, prices):
+                if price is None:
+                    continue
+                dt_athens = dt.datetime.fromtimestamp(ts, tz=TZ_GR)
+                if dt_athens.date() == delivery_date:
+                    rows.append({
+                        "ATHENS_TIME": dt_athens.replace(tzinfo=None),
+                        "MCP": float(price),
+                    })
 
-        df["SLOT_HOURS"] = slot_hours
-        df["HOUR_GR"] = df["ATHENS_TIME"].dt.hour
-        df = df[(df["HOUR_GR"] >= PARK_START_HOUR) & (df["HOUR_GR"] <= PARK_END_HOUR)].copy()
+            if not rows:
+                return None
 
-        return df[["ATHENS_TIME", "MCP", "SLOT_HOURS"]] if not df.empty else None
-    except Exception as e:
-        print(f"[DEBUG] Backup API error: {e}", flush=True)
-        return None
+            df = pd.DataFrame(rows).sort_values("ATHENS_TIME").reset_index(drop=True)
+
+            if len(df) >= 2:
+                diff_mins = (df["ATHENS_TIME"].iloc[1] - df["ATHENS_TIME"].iloc[0]).total_seconds() / 60.0
+                slot_hours = diff_mins / 60.0 if diff_mins > 0 else 1.0
+            else:
+                slot_hours = 1.0
+
+            df["SLOT_HOURS"] = slot_hours
+            df["HOUR_GR"] = df["ATHENS_TIME"].dt.hour
+            df = df[(df["HOUR_GR"] >= PARK_START_HOUR) & (df["HOUR_GR"] <= PARK_END_HOUR)].copy()
+
+            return df[["ATHENS_TIME", "MCP", "SLOT_HOURS"]] if not df.empty else None
+        except Exception as e:
+            print(f"[DEBUG] Backup API error (attempt {attempt}/3): {e}", flush=True)
+            if attempt < 3:
+                time.sleep(15 * attempt)
+
+    return None
 
 
 def build_and_send_report(df: pd.DataFrame, delivery_date: dt.date, source_label: str):

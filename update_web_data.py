@@ -128,8 +128,11 @@ def fetch_enex_day(target_date: str):
     """Κατεβάζει τα επίσημα αποτελέσματα ημέρας από το EnEx Group (RSS ή direct URL)."""
     yyyymmdd = target_date.replace("-", "")
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Accept": "*/*",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "el-GR,el;q=0.9,en;q=0.8",
+        "Referer": "https://www.enexgroup.gr/",
+        "Cache-Control": "no-cache",
     }
 
     xlsx_bytes = None

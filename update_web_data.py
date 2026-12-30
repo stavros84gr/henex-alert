@@ -138,9 +138,11 @@ def fetch_enex_day(target_date: str):
     try:
         rss_url = "https://www.enexgroup.gr/el/web/guest/markets-publications-el-day-ahead-market/-/asset_publisher/6eBaUXF5VIb7/rss"
         r = requests.get(rss_url, headers=headers, timeout=(10, 20))
+        print(f"[EnEx RSS {target_date}] HTTP {r.status_code}, len={len(r.text)}")
         if r.ok:
             pattern = rf'(?:href="|<link>)([^"<]*{yyyymmdd}_EL-DAM_Results_EN_v(\d+)[^"<]*)'
             matches = re.findall(pattern, r.text, flags=re.IGNORECASE)
+            print(f"[EnEx RSS {target_date}] Matches found: {len(matches)}")
             candidates = sorted(
                 [(int(ver), link.replace("&amp;", "&")) for link, ver in matches],
                 key=lambda x: x[0],
@@ -149,11 +151,12 @@ def fetch_enex_day(target_date: str):
             for _, link in candidates:
                 full_url = link if link.startswith("http") else f"https://www.enexgroup.gr{link}"
                 fr = requests.get(full_url, headers=headers, timeout=(10, 25))
+                print(f"[EnEx XLSX {target_date}] HTTP {fr.status_code}, bytes={len(fr.content)}")
                 if fr.ok and len(fr.content) > 2000:
                     xlsx_bytes = fr.content
                     break
     except Exception as e:
-        print(f"[EnEx RSS {target_date}] {e}")
+        print(f"[EnEx RSS {target_date}] Error: {e}")
 
     # 2. Fallback σε direct documents URL
     if not xlsx_bytes:
@@ -162,9 +165,11 @@ def fetch_enex_day(target_date: str):
             try:
                 fr = requests.get(legacy_url, headers=headers, timeout=(10, 20))
                 if fr.ok and len(fr.content) > 2000:
+                    print(f"[EnEx Direct {target_date}] OK v{ver:02d} ({len(fr.content)} bytes)")
                     xlsx_bytes = fr.content
                     break
-            except Exception:
+            except Exception as e:
+                print(f"[EnEx Direct {target_date}] v{ver:02d} err: {e}")
                 continue
 
     if not xlsx_bytes:
@@ -254,10 +259,10 @@ def main():
         except Exception as e:
             print(f"[EnEx Skip] {d_str}: {e}")
 
-    # 2. ΔΕΥΤΕΡΗ ΠΗΓΗ (FALLBACK): Energy-Charts αν λείπει ακόμα η σημερινή ή η αυριανή
+    # 2. ΔΕΥΤΕΡΗ ΠΗΓΗ (FALLBACK): Energy-Charts αν λείπει ακόμα η σημερινή ή η αυριανή ή δεν πήραμε τίποτα από EnEx
     today_str = now_gr.strftime("%Y-%m-%d")
     tomorrow_str = (now_gr + timedelta(days=1)).strftime("%Y-%m-%d")
-    if today_str not in existing_days or (now_gr.hour >= 14 and tomorrow_str not in existing_days):
+    if updated_count == 0 or today_str not in existing_days or (now_gr.hour >= 14 and tomorrow_str not in existing_days):
         if len(existing_days) >= 15:
             start_fetch = (now_gr - timedelta(days=5)).strftime("%Y-%m-%d")
         else:
